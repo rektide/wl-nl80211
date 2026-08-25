@@ -399,10 +399,7 @@ fn every_nan_event_exposes_typed_payload_and_retains_message() {
     assert_eq!(source[1], event.message.attributes[1]);
 
     let mut attributes = source.clone();
-    attributes.extend([
-        Nl80211Attr::NanConfig(vec![Nl80211NanConfigAttr::ClusterId([3; 6])]),
-        Nl80211Attr::NanNewCluster,
-    ]);
+    attributes.extend([Nl80211Attr::Mac([3; 6]), Nl80211Attr::NanNewCluster]);
     let event = parse_event(Nl80211Message {
         cmd: Nl80211Command::NanClusterJoined,
         attributes,

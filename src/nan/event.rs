@@ -3,8 +3,8 @@
 use crate::{Nl80211Attr, Nl80211Command, Nl80211Message};
 
 use super::{
-    Nl80211NanConfigAttr, Nl80211NanFunctionAttr,
-    Nl80211NanFunctionTerminationReason, Nl80211NanMatchAttr,
+    Nl80211NanFunctionAttr, Nl80211NanFunctionTerminationReason,
+    Nl80211NanMatchAttr,
 };
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -111,19 +111,10 @@ impl Nl80211NanEvent {
                 }))
             }
             Nl80211Command::NanClusterJoined => {
-                let Some(cluster_id) =
-                    message.attributes.iter().find_map(|attr| match attr {
-                        Nl80211Attr::NanConfig(config) => {
-                            config.iter().find_map(|attr| match attr {
-                                Nl80211NanConfigAttr::ClusterId(value) => {
-                                    Some(*value)
-                                }
-                                _ => None,
-                            })
-                        }
-                        _ => None,
-                    })
-                else {
+                let Some(cluster_id) = find(&message, |attr| match attr {
+                    Nl80211Attr::Mac(value) => Some(*value),
+                    _ => None,
+                }) else {
                     return Err(message);
                 };
                 let new_cluster = message
