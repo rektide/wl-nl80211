@@ -1,4 +1,29 @@
 # Changelog
+## Unreleased
+### Breaking changes
+ - Add current NAN/NAN_DATA/PD command and interface variants and mark their
+   public enums non-exhaustive.
+ - Preserve complete frame metadata and unmodeled unsolicited messages in the
+   typed event API.
+
+### New features
+ - Add typed modern and legacy NAN capabilities, configuration, discovery
+   functions, schedules, requests, and events.
+ - Add WDEV-addressed interface, frame, station, and key operations for
+   non-netdev NAN management interfaces.
+ - Add NAN_DATA station lifecycle, key lifecycle, and socket-scoped unexpected
+   frame support.
+ - Add management-frame wait cancellation and NAN interface/function response
+   identity helpers.
+ - Add NAN PD lifecycle commands START_PD (166) and STOP_PD (167) as named
+   command variants.
+
+### Bug fixes
+ - Preserve kernel no-flag nested encoding for legacy NAN function/match and
+   PHY capability attributes.
+ - Retain malformed or future unsolicited events instead of silently dropping
+   them.
+
 ## [0.7.0] - 2026-08-18
 ### Breaking changes
  - Use latest rust-netlink crates. (69931a9)
