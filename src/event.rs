@@ -4,6 +4,7 @@ use genetlink::message::RawGenlMessage;
 use netlink_packet_core::{NetlinkMessage, NetlinkPayload};
 
 use crate::event_status::{Ieee80211ReasonCode, Ieee80211StatusCode};
+use crate::nan::{Nl80211FrameEvent, Nl80211FrameTxStatus, Nl80211NanEvent};
 use crate::{
     Ieee80211AssocRespFrame, Ieee80211AuthFrame, Nl80211Attr, Nl80211Command,
     Nl80211CqmRssiEvent, Nl80211Message, Nl80211WowlanTriggersSupport,
@@ -42,8 +43,21 @@ pub enum Nl80211Event {
     /// `reason` is the IEEE 802.11 reason code.
     Disassociated { reason: Ieee80211ReasonCode },
     /// `NL80211_CMD_FRAME` event: a received management frame the socket
-    /// registered for.
-    Frame { frame: Vec<u8> },
+    /// registered for, with the metadata the kernel reported alongside it
+    /// (receive frequency, signal strength, interface identity, ...).
+    Frame(Nl80211FrameEvent),
+    /// `NL80211_CMD_FRAME_TX_STATUS` event: transmission status of a
+    /// management frame sent with `NL80211_CMD_FRAME`, correlatable through
+    /// the reply's cookie.
+    FrameTxStatus(Nl80211FrameTxStatus),
+    /// `NL80211_CMD_UNEXPECTED_FRAME` event: a frame was received from an
+    /// unknown peer MAC on a netdev (e.g. a NAN data interface); user space
+    /// decides whether to create a station for it.
+    UnexpectedFrame { mac: [u8; 6] },
+    /// `NL80211_CMD_UNEXPECTED_4ADDR_FRAME` event: same as
+    /// [`UnexpectedFrame`](Self::UnexpectedFrame) but for 4-address frames
+    /// on WDS/4-addr interfaces.
+    Unexpected4AddrFrame { mac: [u8; 6] },
     /// `NL80211_CMD_CONTROL_PORT_FRAME` event: an EAPOL (802.1X control
     /// port) frame received over nl80211.
     ControlPortFrame { frame: Vec<u8> },
@@ -68,6 +82,14 @@ pub enum Nl80211Event {
     /// the kernel included it) and `events` the `NL80211_ATTR_CQM`
     /// sub-attributes (threshold crossing direction, RSSI level, ...).
     CqmRssi(Nl80211CqmRssiEvent),
+    /// A NAN event (cluster join, discovery window, schedule update, ULW
+    /// refresh, channel evacuation, legacy offloaded-DE matches and
+    /// function terminations); see [`Nl80211NanEvent`].
+    ///
+    /// Most of these are sent unicast to the socket owning the NAN
+    /// interface (`NL80211_ATTR_SOCKET_OWNER`), which must keep draining
+    /// its unsolicited receiver.
+    Nan(Nl80211NanEvent),
     /// Any other command: carries the unmodelled [`Nl80211Command`].
     Unknown { cmd: Nl80211Command },
 }
@@ -119,8 +141,24 @@ impl Nl80211Event {
                                         cmd: Nl80211Command::Disassociate,
                                     }))
                             }
-                            Nl80211Command::Frame => attr_frame(&nl_msg)
-                                .map(|frame| Nl80211Event::Frame { frame }),
+                            Nl80211Command::Frame => {
+                                parse_frame_event(&nl_msg)
+                                    .map(Nl80211Event::Frame)
+                            }
+                            Nl80211Command::FrameTxStatus => {
+                                parse_frame_tx_status(&nl_msg)
+                                    .map(Nl80211Event::FrameTxStatus)
+                            }
+                            Nl80211Command::UnexpectedFrame => {
+                                attr_mac(&nl_msg).map(|mac| {
+                                    Nl80211Event::UnexpectedFrame { mac }
+                                })
+                            }
+                            Nl80211Command::Unexpected4addrFrame => {
+                                attr_mac(&nl_msg).map(|mac| {
+                                    Nl80211Event::Unexpected4AddrFrame { mac }
+                                })
+                            }
                             Nl80211Command::PortAuthorized => {
                                 Some(Nl80211Event::PortAuthorized)
                             }
@@ -143,6 +181,22 @@ impl Nl80211Event {
                             }
                             Nl80211Command::NotifyCqm => {
                                 Some(parse_cqm(&nl_msg))
+                            }
+                            // NAN cluster/schedule/function events; when
+                            // one cannot be fully parsed, surface it as
+                            // Unknown instead of dropping it.
+                            Nl80211Command::NanClusterJoined
+                            | Nl80211Command::NanNextDwNotification
+                            | Nl80211Command::NanMatch
+                            | Nl80211Command::DelNanFunction
+                            | Nl80211Command::NanSchedUpdateDone
+                            | Nl80211Command::NanUlwUpdate
+                            | Nl80211Command::NanChannelEvac => {
+                                Nl80211NanEvent::parse(&nl_msg)
+                                    .map(Nl80211Event::Nan)
+                                    .or(Some(Nl80211Event::Unknown {
+                                        cmd: nl_msg.cmd,
+                                    }))
                             }
                             // The kernel also uses SET_WOWLAN as a wakeup
                             // notification; without the wakeup attribute
@@ -216,6 +270,83 @@ fn attr_frame(msg: &Nl80211Message) -> Option<Vec<u8>> {
         Nl80211Attr::Frame(frame) => Some(frame.clone()),
         _ => None,
     })
+}
+
+fn attr_mac(msg: &Nl80211Message) -> Option<[u8; 6]> {
+    msg.attributes.iter().find_map(|attr| match attr {
+        Nl80211Attr::Mac(mac) => Some(*mac),
+        _ => None,
+    })
+}
+
+/// Parse a `NL80211_CMD_FRAME` received-frame event with its metadata
+/// (kernel `nl80211_send_mgmt()`): WIPHY, IFINDEX (netdev only), WDEV,
+/// receive frequency + offset, RX signal and the raw frame. Unmodelled
+/// metadata attributes are preserved.
+fn parse_frame_event(msg: &Nl80211Message) -> Option<Nl80211FrameEvent> {
+    let mut ret = Nl80211FrameEvent {
+        wiphy: 0,
+        if_index: None,
+        wdev: None,
+        freq_mhz: None,
+        freq_offset_khz: None,
+        signal_dbm: None,
+        frame: Vec::new(),
+        other: Vec::new(),
+    };
+    let mut has_frame = false;
+    for attr in &msg.attributes {
+        match attr {
+            Nl80211Attr::Wiphy(v) => ret.wiphy = *v,
+            Nl80211Attr::IfIndex(v) => ret.if_index = Some(*v),
+            Nl80211Attr::Wdev(v) => ret.wdev = Some(*v),
+            Nl80211Attr::WiphyFreq(v) => ret.freq_mhz = Some(*v),
+            Nl80211Attr::WiphyFreqOffset(v) => {
+                ret.freq_offset_khz = Some(*v)
+            }
+            Nl80211Attr::RxSignalDbm(v) => ret.signal_dbm = Some(*v),
+            Nl80211Attr::Frame(frame) => {
+                ret.frame = frame.clone();
+                has_frame = true;
+            }
+            attr => ret.other.push(attr.clone()),
+        }
+    }
+    has_frame.then_some(ret)
+}
+
+/// Parse a `NL80211_CMD_FRAME_TX_STATUS` event (cookie, ACK state,
+/// interface identity and the transmitted frame).
+fn parse_frame_tx_status(msg: &Nl80211Message) -> Option<Nl80211FrameTxStatus>
+{
+    let mut ret = Nl80211FrameTxStatus {
+        wiphy: 0,
+        if_index: None,
+        wdev: None,
+        cookie: 0,
+        acked: false,
+        frame: Vec::new(),
+    };
+    let mut has_cookie = false;
+    let mut has_frame = false;
+    for attr in &msg.attributes {
+        match attr {
+            Nl80211Attr::Wiphy(v) => ret.wiphy = *v,
+            Nl80211Attr::IfIndex(v) => ret.if_index = Some(*v),
+            Nl80211Attr::Wdev(v) => ret.wdev = Some(*v),
+            Nl80211Attr::Cookie(v) => {
+                ret.cookie = *v;
+                has_cookie = true;
+            }
+            Nl80211Attr::Ack => ret.acked = true,
+            Nl80211Attr::Frame(frame) => {
+                ret.frame = frame.clone();
+                has_frame = true;
+            }
+            _ => {}
+        }
+    }
+    (has_cookie && has_frame).then_some(ret)
 }
 
 fn attr_wowlan_wakeup(

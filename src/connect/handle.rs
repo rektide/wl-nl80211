@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
+    connect::frame::Nl80211FrameWaitCancelRequest,
     Nl80211AssociateRequest, Nl80211Attr, Nl80211AuthenticateRequest,
     Nl80211ConnectRequest, Nl80211ControlPortFrameRequest, Nl80211CqmRequest,
     Nl80211DelPmkRequest, Nl80211DelPmksaRequest, Nl80211DisconnectRequest,
@@ -109,6 +110,20 @@ impl Nl80211ConnectionHandle {
         attributes: Vec<Nl80211Attr>,
     ) -> Nl80211RegisterFrameRequest {
         Nl80211RegisterFrameRequest::new(self.0.clone(), attributes)
+    }
+
+    /// Cancel the wait for the transmission status of a previously sent
+    /// management frame (`NL80211_CMD_FRAME_WAIT_CANCEL`), identified by
+    /// its cookie.
+    ///
+    /// The attributes are `[Nl80211Attr::IfIndex(u32)]` or
+    /// `[Nl80211Attr::Wdev(u64)]` (non-netdev interfaces such as NAN
+    /// management interfaces) plus [`Nl80211Attr::Cookie`].
+    pub fn frame_wait_cancel(
+        &mut self,
+        attributes: Vec<Nl80211Attr>,
+    ) -> Nl80211FrameWaitCancelRequest {
+        Nl80211FrameWaitCancelRequest::new(self.0.clone(), attributes)
     }
 
     /// Transmit an EAPOL control port frame (`NL80211_CMD_CONTROL_PORT_FRAME`).

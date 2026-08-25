@@ -22,6 +22,9 @@ pub enum Nl80211Error {
     #[error("Failed to decode netlink package: {0}")]
     DecodeFailed(DecodeError),
 
+    #[error("Invalid argument: {0}")]
+    InvalidArgument(String),
+
     #[error("A bug in this crate")]
     Bug(String),
 }

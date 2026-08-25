@@ -494,12 +494,12 @@ fn test_captured_frame_event() {
         0xff, 0x07, 0x98, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x00, 0x00,
     ];
     match parse_event(&raw).expect("parse event") {
-        Nl80211Event::Frame { frame } => {
-            assert_eq!(125, frame.len());
+        Nl80211Event::Frame(frame_event) => {
+            assert_eq!(125, frame_event.frame.len());
             // Probe request: management subtype 4, broadcast DA.
-            assert_eq!(&frame[0..2], &[0x40, 0x00]);
+            assert_eq!(&frame_event.frame[0..2], &[0x40, 0x00]);
             // First IE (supported rates) follows the 26-byte frame header.
-            assert_eq!(&frame[26..28], &[0x01, 0x08]);
+            assert_eq!(&frame_event.frame[26..28], &[0x01, 0x08]);
         }
         other => panic!("unexpected event: {other:?}"),
     }
@@ -629,10 +629,10 @@ fn test_captured_new_scan_results_event() {
     );
 }
 
-// An event command the enum does not model (NL80211_CMD_FRAME_TX_STATUS)
-// falls back to `Unknown`.
+// `NL80211_CMD_FRAME_TX_STATUS` (60) event captured on nl0: the
+// transmitted frame was acknowledged (cookie 2).
 #[test]
-fn test_captured_unknown_event() {
+fn test_captured_frame_tx_status_event() {
     let raw = vec![
         0x64, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x3c, 0x01, 0x00, 0x00, 0x08, 0x00, 0x01, 0x00,
@@ -644,10 +644,18 @@ fn test_captured_unknown_event() {
         0x0c, 0x00, 0x58, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x04, 0x00, 0x5c, 0x00,
     ];
-    assert_eq!(
-        Nl80211Event::Unknown {
-            cmd: Nl80211Command::FrameTxStatus,
-        },
-        parse_event(&raw).expect("parse event")
-    );
+    match parse_event(&raw).expect("parse event") {
+        Nl80211Event::FrameTxStatus(status) => {
+            assert_eq!(21, status.wiphy);
+            assert_eq!(Some(471), status.if_index);
+            assert_eq!(Some(90194313217), status.wdev);
+            assert_eq!(2, status.cookie);
+            assert!(status.acked);
+            // Authentication frame (subtype 0xd0/2 = auth): the frame body
+            // starts after the 24-byte 802.11 header.
+            assert_eq!(&status.frame[0..2], &[0xb0, 0x00]);
+            assert_eq!(30, status.frame.len());
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
 }

@@ -25,6 +25,12 @@ impl Nl80211Frame {
     pub fn new(if_index: u32) -> Nl80211AttrsBuilder<Self> {
         Nl80211AttrsBuilder::<Self>::new().if_index(if_index)
     }
+
+    /// Start building a frame transmit request for the non-netdev wireless
+    /// device `wdev` (e.g. a NAN management interface or a P2P device).
+    pub fn new_wdev(wdev: u64) -> Nl80211AttrsBuilder<Self> {
+        Nl80211AttrsBuilder::<Self>::new().wdev(wdev)
+    }
 }
 
 impl Nl80211AttrsBuilder<Nl80211Frame> {
@@ -36,6 +42,14 @@ impl Nl80211AttrsBuilder<Nl80211Frame> {
     /// The raw IEEE 802.11 management frame to transmit.
     pub fn frame(self, frame: Vec<u8>) -> Self {
         self.replace(Nl80211Attr::Frame(frame))
+    }
+
+    /// Do not wait for an acknowledgment; report success immediately
+    /// (`NL80211_ATTR_DONT_WAIT_FOR_ACK`). Required when transmitting
+    /// frames with `NL80211_ATTR_FRAME` off a NAN management interface
+    /// outside its discovery window timing.
+    pub fn dont_wait_for_ack(self) -> Self {
+        self.replace(Nl80211Attr::DontWaitForAck)
     }
 }
 
@@ -95,6 +109,15 @@ impl Nl80211RegisterFrame {
             .if_index(if_index)
             .frame_match(Vec::new())
     }
+
+    /// Start building a frame registration for the non-netdev wireless
+    /// device `wdev` (e.g. a NAN management interface, which has no
+    /// ifindex).
+    pub fn new_wdev(wdev: u64) -> Nl80211AttrsBuilder<Self> {
+        Nl80211AttrsBuilder::<Self>::new()
+            .wdev(wdev)
+            .frame_match(Vec::new())
+    }
 }
 
 impl Nl80211AttrsBuilder<Nl80211RegisterFrame> {
@@ -108,6 +131,12 @@ impl Nl80211AttrsBuilder<Nl80211RegisterFrame> {
     /// for all frames of the given type.
     pub fn frame_match(self, prefix: Vec<u8>) -> Self {
         self.replace(Nl80211Attr::FrameMatch(prefix))
+    }
+
+    /// Include multicast frames in this registration without closing the
+    /// socket (`NL80211_ATTR_RECEIVE_MULTICAST`).
+    pub fn receive_multicast(self) -> Self {
+        self.replace(Nl80211Attr::ReceiveMulticast)
     }
 }
 
@@ -144,9 +173,47 @@ impl Nl80211RegisterFrameRequest {
     }
 }
 
+/// Sends a `NL80211_CMD_FRAME_WAIT_CANCEL` request, cancelling the wait
+/// (and its TX status reporting) for a previously transmitted management
+/// frame identified by `cookie`.
+///
+/// The kernel resolves the target wireless device from
+/// `NL80211_ATTR_WDEV` or `NL80211_ATTR_IFINDEX`; non-netdev interfaces
+/// such as a NAN management interface must use [`new_wdev`].
+#[derive(Debug)]
+pub struct Nl80211FrameWaitCancelRequest {
+    handle: Nl80211Handle,
+    attributes: Vec<Nl80211Attr>,
+}
+
+impl Nl80211FrameWaitCancelRequest {
+    pub(crate) fn new(
+        handle: Nl80211Handle,
+        attributes: Vec<Nl80211Attr>,
+    ) -> Self {
+        Self { handle, attributes }
+    }
+
+    /// Send the cancel request.
+    pub async fn execute(
+        self,
+    ) -> impl TryStream<Ok = GenlMessage<Nl80211Message>, Error = Nl80211Error>
+    {
+        let Self {
+            mut handle,
+            attributes,
+        } = self;
+        let nl80211_msg = Nl80211Message {
+            cmd: Nl80211Command::FrameWaitCancel,
+            attributes,
+        };
+        nl80211_execute(&mut handle, nl80211_msg, NLM_F_REQUEST | NLM_F_ACK)
+            .await
+    }
+}
+
 /// Helper to build the attribute list for a `NL80211_CMD_CONTROL_PORT_FRAME`
-/// request, transmitting an EAPOL (802.1X control port) frame — e.g. the
-/// 4-way handshake messages when the control port is carried over nl80211
+/// request, transmitting an EAPOL (802.1X control port) frame — e.g. the/// 4-way handshake messages when the control port is carried over nl80211
 /// (`NL80211_ATTR_CONTROL_PORT_OVER_NL80211`, wpa_supplicant's default).
 #[derive(Debug)]
 pub struct Nl80211ControlPortFrame;

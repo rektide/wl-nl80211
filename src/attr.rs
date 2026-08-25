@@ -36,6 +36,11 @@ use netlink_packet_core::{
 };
 
 use crate::mac::ETH_ALEN;
+use crate::nan::{
+    Nl80211NanCapabilities, Nl80211NanChannel, Nl80211NanConfig,
+    Nl80211NanFunction, Nl80211NanMatch, Nl80211NanPeerMap, Nl80211NanPeerMapNla,
+    Nl80211NanTimeSlots, Nl80211NanFuncNla,
+};
 use crate::{
     bytes::{write_u16, write_u32, write_u64},
     scan::{NestedIndexedNlaList, Nla80211ScanFreqNlas, Nla80211ScanSsidNlas},
@@ -326,16 +331,17 @@ const NL80211_ATTR_MAX_MATCH_SETS: u16 = 133;
 const NL80211_ATTR_TDLS_SUPPORT: u16 = 139;
 const NL80211_ATTR_TDLS_EXTERNAL_SETUP: u16 = 140;
 // const NL80211_ATTR_DEVICE_AP_SME:u16 = 141;
-// const NL80211_ATTR_DONT_WAIT_FOR_ACK:u16 = 142;
-const NL80211_ATTR_FEATURE_FLAGS: u16 = 143;
-const NL80211_ATTR_PROBE_RESP_OFFLOAD: u16 = 144;
+// Used with NL80211_CMD_FRAME to not wait for an ACK.
+pub(crate) const NL80211_ATTR_DONT_WAIT_FOR_ACK: u16 = 142;
+const NL80211_ATTR_FEATURE_FLAGS: u16 = 143;const NL80211_ATTR_PROBE_RESP_OFFLOAD: u16 = 144;
 // const NL80211_ATTR_PROBE_RESP:u16 = 145;
 // const NL80211_ATTR_DFS_REGION:u16 = 146;
 // const NL80211_ATTR_DISABLE_HT:u16 = 147;
 const NL80211_ATTR_HT_CAPABILITY_MASK: u16 = 148;
 // const NL80211_ATTR_NOACK_MAP:u16 = 149;
 // const NL80211_ATTR_INACTIVITY_TIMEOUT:u16 = 150;
-// const NL80211_ATTR_RX_SIGNAL_DBM:u16 = 151;
+// Carried in NL80211_CMD_FRAME received-frame events; see event.rs.
+pub(crate) const NL80211_ATTR_RX_SIGNAL_DBM: u16 = 151;
 // const NL80211_ATTR_BG_SCAN_PERIOD:u16 = 152;
 const NL80211_ATTR_WDEV: u16 = 153;
 // const NL80211_ATTR_USER_REG_HINT_TYPE:u16 = 154;
@@ -422,10 +428,11 @@ const NL80211_ATTR_IFTYPE_EXT_CAPA: u16 = 230;
 const NL80211_ATTR_MEASUREMENT_DURATION: u16 = 235;
 // const NL80211_ATTR_MEASUREMENT_DURATION_MANDATORY:u16 = 236;
 // const NL80211_ATTR_MESH_PEER_AID:u16 = 237;
-// const NL80211_ATTR_NAN_MASTER_PREF:u16 = 238;
+// NAN (Wi-Fi Aware) attributes; see src/nan/ for the nested families.
+pub(crate) const NL80211_ATTR_NAN_MASTER_PREF: u16 = 238;
 const NL80211_ATTR_BANDS: u16 = 239;
-// const NL80211_ATTR_NAN_FUNC:u16 = 240;
-// const NL80211_ATTR_NAN_MATCH:u16 = 241;
+pub(crate) const NL80211_ATTR_NAN_FUNC: u16 = 240;
+pub(crate) const NL80211_ATTR_NAN_MATCH: u16 = 241;
 // const NL80211_ATTR_FILS_KEK:u16 = 242;
 // const NL80211_ATTR_FILS_NONCES:u16 = 243;
 // const NL80211_ATTR_MULTICAST_TO_UNICAST_ENABLED:u16 = 244;
@@ -473,8 +480,11 @@ const NL80211_ATTR_TXQ_QUANTUM: u16 = 268;
 // const NL80211_ATTR_CONTROL_PORT_NO_PREAUTH:u16 = 286;
 const NL80211_ATTR_PMK_LIFETIME: u16 = 287;
 const NL80211_ATTR_PMK_REAUTH_THRESHOLD: u16 = 288;
-// const NL80211_ATTR_RECEIVE_MULTICAST:u16 = 289;
-const NL80211_ATTR_WIPHY_FREQ_OFFSET: u16 = 290;
+// Used with NL80211_CMD_REGISTER_FRAME to include multicast frames.
+pub(crate) const NL80211_ATTR_RECEIVE_MULTICAST: u16 = 289;
+pub(crate) const NL80211_ATTR_WIPHY_FREQ_OFFSET: u16 = 290;
+// Carried inside the nested NL80211_ATTR_NAN_CHANNEL; nan/channel.rs
+// retains it as an unknown child attribute.
 // const NL80211_ATTR_CENTER_FREQ1_OFFSET:u16 = 291;
 // const NL80211_ATTR_SCAN_FREQ_KHZ:u16 = 292;
 // const NL80211_ATTR_HE_6GHZ_CAPABILITY:u16 = 293;
@@ -518,6 +528,24 @@ const NL80211_ATTR_MAX_HW_TIMESTAMP_PEERS: u16 = 323;
 // const NL80211_ATTR_ASSOC_SPP_AMSDU:u16 = 330;
 // const NL80211_ATTR_WIPHY_RADIOS:u16 = 331;
 // const NL80211_ATTR_WIPHY_INTERFACE_COMBINATIONS:u16 = 332;
+// NAN (Wi-Fi Aware) extended attributes; the nested families live in
+// src/nan/.
+pub(crate) const NL80211_ATTR_NAN_CONFIG: u16 = 342;
+pub(crate) const NL80211_ATTR_NAN_NEW_CLUSTER: u16 = 343;
+pub(crate) const NL80211_ATTR_NAN_CAPABILITIES: u16 = 344;
+pub(crate) const NL80211_ATTR_NAN_CHANNEL: u16 = 351;
+pub(crate) const NL80211_ATTR_NAN_CHANNEL_ENTRY: u16 = 352;
+pub(crate) const NL80211_ATTR_NAN_TIME_SLOTS: u16 = 353;
+pub(crate) const NL80211_ATTR_NAN_RX_NSS: u16 = 354;
+pub(crate) const NL80211_ATTR_NAN_AVAIL_BLOB: u16 = 355;
+pub(crate) const NL80211_ATTR_NAN_SCHED_DEFERRED: u16 = 356;
+pub(crate) const NL80211_ATTR_NAN_SCHED_UPDATE_SUCCESS: u16 = 357;
+pub(crate) const NL80211_ATTR_NAN_NMI_MAC: u16 = 358;
+pub(crate) const NL80211_ATTR_NAN_ULW: u16 = 359;
+pub(crate) const NL80211_ATTR_NAN_COMMITTED_DW: u16 = 360;
+pub(crate) const NL80211_ATTR_NAN_SEQ_ID: u16 = 361;
+pub(crate) const NL80211_ATTR_NAN_MAX_CHAN_SWITCH_TIME: u16 = 362;
+pub(crate) const NL80211_ATTR_NAN_PEER_MAPS: u16 = 363;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 #[non_exhaustive]
@@ -765,6 +793,84 @@ pub enum Nl80211Attr {
     VendorSubcmd(u32),
     /// See <https://github.com/torvalds/linux/blob/v6.17/include/uapi/linux/nl80211.h#L2332>
     VendorData(Vec<u8>),
+    /// `NL80211_ATTR_NAN_MASTER_PREF`: master preference (1-255) used with
+    /// `NL80211_CMD_START_NAN` and optionally
+    /// `NL80211_CMD_CHANGE_NAN_CONFIG`; higher values win cluster anchor
+    /// elections.
+    NanMasterPref(u8),
+    /// `NL80211_ATTR_NAN_FUNC`: a legacy offloaded Discovery Engine
+    /// function (add/delete requests, their reply, and match/termination
+    /// events).
+    NanFunc(Nl80211NanFunction),
+    /// `NL80211_ATTR_NAN_MATCH`: local + peer functions of a
+    /// `NL80211_CMD_NAN_MATCH` event (legacy offloaded Discovery Engine).
+    NanMatch(Nl80211NanMatch),
+    /// `NL80211_ATTR_NAN_CONFIG`: extended NAN cluster configuration used
+    /// with `NL80211_CMD_START_NAN` / `NL80211_CMD_CHANGE_NAN_CONFIG`.
+    NanConfig(Nl80211NanConfig),
+    /// `NL80211_ATTR_NAN_NEW_CLUSTER`: flag attribute of
+    /// `NL80211_CMD_NAN_CLUSTER_JOINED`, set when a new cluster was created
+    /// instead of an existing one joined.
+    NanNewCluster,
+    /// `NL80211_ATTR_NAN_CAPABILITIES`: nested NAN capabilities reported by
+    /// `NL80211_CMD_GET_WIPHY`.
+    NanCapabilities(Nl80211NanCapabilities),
+    /// `NL80211_ATTR_NAN_CHANNEL`: one channel definition of a local/peer
+    /// schedule, or of a `NL80211_CMD_NAN_CHANNEL_EVAC` notification. This
+    /// attribute repeats; each instance is a nested channel definition.
+    NanChannel(Nl80211NanChannel),
+    /// `NL80211_ATTR_NAN_CHANNEL_ENTRY`: six-byte Wi-Fi Aware Channel Entry
+    /// (specification Table 100) inside a `NL80211_ATTR_NAN_CHANNEL`.
+    NanChannelEntry([u8; 6]),
+    /// `NL80211_ATTR_NAN_TIME_SLOTS`: the fixed 32-slot schedule map; every
+    /// byte maps a slot to a `NL80211_ATTR_NAN_CHANNEL` index or
+    /// [`NOT_AVAIL`](Nl80211NanTimeSlots::default) marks it unscheduled.
+    NanTimeSlots(Nl80211NanTimeSlots),
+    /// `NL80211_ATTR_NAN_RX_NSS`: RX spatial-stream count of a NAN channel.
+    NanRxNss(u8),
+    /// `NL80211_ATTR_NAN_AVAIL_BLOB`: raw NAN Availability attribute
+    /// (including its header), required for a nonempty
+    /// `NL80211_CMD_NAN_SET_LOCAL_SCHED`.
+    NanAvailBlob(Vec<u8>),
+    /// `NL80211_ATTR_NAN_SCHED_DEFERRED`: request an announced (deferred)
+    /// schedule update in `NL80211_CMD_NAN_SET_LOCAL_SCHED`.
+    NanSchedDeferred,
+    /// `NL80211_ATTR_NAN_SCHED_UPDATE_SUCCESS`: flag attribute of
+    /// `NL80211_CMD_NAN_SCHED_UPDATE_DONE`, present when the deferred
+    /// update succeeded.
+    NanSchedUpdateSuccess,
+    /// `NL80211_ATTR_NAN_NMI_MAC`: address of the NMI station an NDI
+    /// station belongs to (`NL80211_CMD_NEW_STATION` on NAN data
+    /// interfaces).
+    NanNmiMac([u8; ETH_ALEN]),
+    /// `NL80211_ATTR_NAN_ULW`: raw ULW blob(s) as published by a peer
+    /// (Wi-Fi Aware Unaligned Schedule attribute, Table 109), carried by
+    /// peer-schedule configuration and the `NL80211_CMD_NAN_ULW_UPDATE`
+    /// event.
+    NanUlw(Vec<u8>),
+    /// `NL80211_ATTR_NAN_COMMITTED_DW`: committed DW as published by a
+    /// peer (Wi-Fi Aware Committed DW Information field, Table 80).
+    NanCommittedDw(u16),
+    /// `NL80211_ATTR_NAN_SEQ_ID`: sequence ID of the peer schedule defined
+    /// by `NL80211_CMD_NAN_SET_PEER_SCHED`.
+    NanSeqId(u8),
+    /// `NL80211_ATTR_NAN_MAX_CHAN_SWITCH_TIME`: maximum channel switch
+    /// time in microseconds (u16).
+    NanMaxChanSwitchTime(u16),
+    /// `NL80211_ATTR_NAN_PEER_MAPS`: nested array of up to two peer
+    /// schedule maps (`NL80211_CMD_NAN_SET_PEER_SCHED`).
+    NanPeerMaps(Vec<Nl80211NanPeerMap>),
+    /// `NL80211_ATTR_RECEIVE_MULTICAST`: include multicast frames in a
+    /// `NL80211_CMD_REGISTER_FRAME` registration without closing the
+    /// socket.
+    ReceiveMulticast,
+    /// `NL80211_ATTR_RX_SIGNAL_DBM`: receive signal strength in dBm (s32),
+    /// reported with received management frames (`NL80211_CMD_FRAME`) and
+    /// peer candidate events.
+    RxSignalDbm(i32),
+    /// `NL80211_ATTR_DONT_WAIT_FOR_ACK`: transmit the frame without waiting
+    /// for an acknowledgment (`NL80211_CMD_FRAME`).
+    DontWaitForAck,
 }
 
 impl Nla for Nl80211Attr {
@@ -905,6 +1011,38 @@ impl Nla for Nl80211Attr {
             Self::RekeyData(nlas) => nlas.as_slice().buffer_len(),
             Self::WowlanTriggers(nlas) => nlas.as_slice().buffer_len(),
             Self::Cqm(nlas) => nlas.as_slice().buffer_len(),
+            Self::NanNewCluster
+            | Self::NanSchedDeferred
+            | Self::NanSchedUpdateSuccess
+            | Self::ReceiveMulticast
+            | Self::DontWaitForAck => 0,
+            Self::RxSignalDbm(_) => 4,
+            Self::NanFunc(func) => func.to_nlas().as_slice().buffer_len(),
+            Self::NanMatch(m) => m.to_nlas().as_slice().buffer_len(),
+            Self::NanConfig(config) => {
+                config.to_nlas().as_slice().buffer_len()
+            }
+            Self::NanCapabilities(caps) => {
+                caps.to_nlas().as_slice().buffer_len()
+            }
+            Self::NanChannel(channel) => {
+                Vec::<Nl80211Attr>::from(channel).as_slice().buffer_len()
+            }
+            Self::NanChannelEntry(_) => 6,
+            Self::NanTimeSlots(_) => Nl80211NanTimeSlots::LENGTH,
+            Self::NanRxNss(_) | Self::NanSeqId(_) => 1,
+            Self::NanMasterPref(_) => 1,
+            Self::NanAvailBlob(v) | Self::NanUlw(v) => v.len(),
+            Self::NanCommittedDw(_)
+            | Self::NanMaxChanSwitchTime(_) => 2,
+            Self::NanNmiMac(_) => ETH_ALEN,
+            Self::NanPeerMaps(maps) => crate::nan::NanArray::from(
+                maps.iter()
+                    .map(|map| Vec::<crate::nan::Nl80211NanPeerMapNla>::from(map))
+                    .collect::<Vec<_>>()
+                    .as_slice(),
+            )
+            .buffer_len(),
             Self::Other(attr) => attr.value_len(),
             Self::VendorData(d) => d.len(),
         }
@@ -1041,6 +1179,37 @@ impl Nla for Nl80211Attr {
             Self::RekeyData(_) => NL80211_ATTR_REKEY_DATA,
             Self::WowlanTriggers(_) => NL80211_ATTR_WOWLAN_TRIGGERS,
             Self::Cqm(_) => NL80211_ATTR_CQM | NLA_F_NESTED,
+            Self::NanMasterPref(_) => NL80211_ATTR_NAN_MASTER_PREF,
+            Self::NanFunc(_) => NL80211_ATTR_NAN_FUNC | NLA_F_NESTED,
+            Self::NanMatch(_) => NL80211_ATTR_NAN_MATCH | NLA_F_NESTED,
+            Self::NanConfig(_) => NL80211_ATTR_NAN_CONFIG | NLA_F_NESTED,
+            Self::NanNewCluster => NL80211_ATTR_NAN_NEW_CLUSTER,
+            Self::NanCapabilities(_) => {
+                NL80211_ATTR_NAN_CAPABILITIES | NLA_F_NESTED
+            }
+            Self::NanChannel(_) => NL80211_ATTR_NAN_CHANNEL | NLA_F_NESTED,
+            Self::NanChannelEntry(_) => NL80211_ATTR_NAN_CHANNEL_ENTRY,
+            Self::NanTimeSlots(_) => NL80211_ATTR_NAN_TIME_SLOTS,
+            Self::NanRxNss(_) => NL80211_ATTR_NAN_RX_NSS,
+            Self::NanAvailBlob(_) => NL80211_ATTR_NAN_AVAIL_BLOB,
+            Self::NanSchedDeferred => NL80211_ATTR_NAN_SCHED_DEFERRED,
+            Self::NanSchedUpdateSuccess => {
+                NL80211_ATTR_NAN_SCHED_UPDATE_SUCCESS
+            }
+            Self::NanNmiMac(_) => NL80211_ATTR_NAN_NMI_MAC,
+            Self::NanUlw(_) => NL80211_ATTR_NAN_ULW,
+            Self::NanCommittedDw(_) => NL80211_ATTR_NAN_COMMITTED_DW,
+            Self::NanSeqId(_) => NL80211_ATTR_NAN_SEQ_ID,
+            Self::NanMaxChanSwitchTime(_) => {
+                NL80211_ATTR_NAN_MAX_CHAN_SWITCH_TIME
+            }
+            // Nested array of peer schedule maps.
+            Self::NanPeerMaps(_) => {
+                NL80211_ATTR_NAN_PEER_MAPS | NLA_F_NESTED
+            }
+            Self::ReceiveMulticast => NL80211_ATTR_RECEIVE_MULTICAST,
+            Self::RxSignalDbm(_) => NL80211_ATTR_RX_SIGNAL_DBM,
+            Self::DontWaitForAck => NL80211_ATTR_DONT_WAIT_FOR_ACK,
             Self::FrameType(_) => NL80211_ATTR_FRAME_TYPE,
             Self::Cookie(_) => NL80211_ATTR_COOKIE,
             Self::Ack => NL80211_ATTR_ACK,
@@ -1243,6 +1412,43 @@ impl Nla for Nl80211Attr {
             Self::RekeyData(nlas) => nlas.as_slice().emit(buffer),
             Self::WowlanTriggers(nlas) => nlas.as_slice().emit(buffer),
             Self::Cqm(nlas) => nlas.as_slice().emit(buffer),
+            Self::NanMasterPref(d) => buffer[0] = *d,
+            Self::NanFunc(func) => func.to_nlas().as_slice().emit(buffer),
+            Self::NanMatch(m) => m.to_nlas().as_slice().emit(buffer),
+            Self::NanConfig(config) => {
+                config.to_nlas().as_slice().emit(buffer)
+            }
+            Self::NanNewCluster => (),
+            Self::NanCapabilities(caps) => {
+                caps.to_nlas().as_slice().emit(buffer)
+            }
+            Self::NanChannel(channel) => {
+                Vec::<Nl80211Attr>::from(channel).as_slice().emit(buffer)
+            }
+            Self::NanChannelEntry(d) => buffer.copy_from_slice(d),
+            Self::NanTimeSlots(d) => buffer[..d.0.len()].copy_from_slice(&d.0),
+            Self::NanRxNss(d) | Self::NanSeqId(d) => buffer[0] = *d,
+            Self::NanAvailBlob(v) | Self::NanUlw(v) => {
+                buffer[..v.len()].copy_from_slice(v)
+            }
+            Self::NanSchedDeferred | Self::NanSchedUpdateSuccess => (),
+            Self::NanNmiMac(d) => buffer[..ETH_ALEN].copy_from_slice(d),
+            Self::NanCommittedDw(d) | Self::NanMaxChanSwitchTime(d) => {
+                write_u16(buffer, *d)
+            }
+            Self::NanPeerMaps(maps) => crate::nan::NanArray::from(
+                maps.iter()
+                    .map(|map| Vec::<crate::nan::Nl80211NanPeerMapNla>::from(map))
+                    .collect::<Vec<_>>()
+                    .as_slice(),
+            )
+            .emit(buffer),
+            Self::ReceiveMulticast | Self::DontWaitForAck => (),
+            // The kernel writes the signed dBm value with nla_put_u32();
+            // keep the two's-complement bits intact on both directions.
+            Self::RxSignalDbm(d) => {
+                buffer.copy_from_slice(&d.to_ne_bytes())
+            }
             Self::Other(attr) => attr.emit_value(buffer),
         }
     }
@@ -1764,6 +1970,138 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>> for Nl80211Attr {
             NL80211_ATTR_BANDS => {
                 Self::Bands(Nl80211BandTypes::parse(payload)?)
             }
+            NL80211_ATTR_NAN_MASTER_PREF => {
+                let err_msg = format!(
+                    "Invalid NL80211_ATTR_NAN_MASTER_PREF value {payload:?}"
+                );
+                Self::NanMasterPref(parse_u8(payload).context(err_msg)?)
+            }
+            NL80211_ATTR_NAN_FUNC => {
+                let err_msg =
+                    format!("Invalid NL80211_ATTR_NAN_FUNC value {payload:?}");
+                let mut nlas = Vec::new();
+                for nla in NlasIterator::new(payload) {
+                    let nla = &nla.context(err_msg.clone())?;
+                    nlas.push(
+                        Nl80211NanFuncNla::parse(nla)
+                            .context(err_msg.clone())?,
+                    );
+                }
+                Self::NanFunc(Nl80211NanFunction::from_nlas(&nlas))
+            }
+            NL80211_ATTR_NAN_MATCH => Self::NanMatch(
+                Nl80211NanMatch::parse(payload)
+                    .context("Invalid NL80211_ATTR_NAN_MATCH value")?,
+            ),
+            NL80211_ATTR_NAN_CONFIG => Self::NanConfig(
+                Nl80211NanConfig::parse(payload)
+                    .context("Invalid NL80211_ATTR_NAN_CONFIG value")?,
+            ),
+            NL80211_ATTR_NAN_NEW_CLUSTER => Self::NanNewCluster,
+            NL80211_ATTR_NAN_CAPABILITIES => Self::NanCapabilities(
+                Nl80211NanCapabilities::parse(payload).context(
+                    "Invalid NL80211_ATTR_NAN_CAPABILITIES value",
+                )?,
+            ),
+            NL80211_ATTR_NAN_CHANNEL => Self::NanChannel(
+                Nl80211NanChannel::parse(payload)
+                    .context("Invalid NL80211_ATTR_NAN_CHANNEL value")?,
+            ),
+            NL80211_ATTR_NAN_CHANNEL_ENTRY => {
+                if payload.len() != 6 {
+                    return Err(format!(
+                        "Invalid length of NL80211_ATTR_NAN_CHANNEL_ENTRY, \
+                         expected length 6 got {payload:?}"
+                    )
+                    .into());
+                }
+                let mut entry = [0u8; 6];
+                entry.copy_from_slice(payload);
+                Self::NanChannelEntry(entry)
+            }
+            NL80211_ATTR_NAN_TIME_SLOTS => Self::NanTimeSlots(
+                Nl80211NanTimeSlots::parse(payload)?
+            ),
+            NL80211_ATTR_NAN_RX_NSS => {
+                let err_msg = format!(
+                    "Invalid NL80211_ATTR_NAN_RX_NSS value {payload:?}"
+                );
+                Self::NanRxNss(parse_u8(payload).context(err_msg)?)
+            }
+            NL80211_ATTR_NAN_AVAIL_BLOB => Self::NanAvailBlob(payload.to_vec()),
+            NL80211_ATTR_NAN_SCHED_DEFERRED => Self::NanSchedDeferred,
+            NL80211_ATTR_NAN_SCHED_UPDATE_SUCCESS => {
+                Self::NanSchedUpdateSuccess
+            }
+            NL80211_ATTR_NAN_NMI_MAC => {
+                if payload.len() != ETH_ALEN {
+                    return Err(format!(
+                        "Invalid length of NL80211_ATTR_NAN_NMI_MAC, \
+                         expected length {ETH_ALEN} got {payload:?}"
+                    )
+                    .into());
+                }
+                let mut mac = [0u8; ETH_ALEN];
+                mac.copy_from_slice(payload);
+                Self::NanNmiMac(mac)
+            }
+            NL80211_ATTR_NAN_ULW => Self::NanUlw(payload.to_vec()),
+            NL80211_ATTR_NAN_COMMITTED_DW => {
+                let err_msg = format!(
+                    "Invalid NL80211_ATTR_NAN_COMMITTED_DW value {payload:?}"
+                );
+                Self::NanCommittedDw(parse_u16(payload).context(err_msg)?)
+            }
+            NL80211_ATTR_NAN_SEQ_ID => {
+                let err_msg = format!(
+                    "Invalid NL80211_ATTR_NAN_SEQ_ID value {payload:?}"
+                );
+                Self::NanSeqId(parse_u8(payload).context(err_msg)?)
+            }
+            NL80211_ATTR_NAN_MAX_CHAN_SWITCH_TIME => {
+                let err_msg = format!(
+                    "Invalid NL80211_ATTR_NAN_MAX_CHAN_SWITCH_TIME value \
+                     {payload:?}"
+                );
+                Self::NanMaxChanSwitchTime(parse_u16(payload)
+                    .context(err_msg)?)
+            }
+            NL80211_ATTR_NAN_PEER_MAPS => {
+                let mut maps = Vec::new();
+                for entry in NlasIterator::new(payload) {
+                    let entry = &entry.context(
+                        "Invalid NL80211_ATTR_NAN_PEER_MAPS",
+                    )?;
+                    let mut map = Nl80211NanPeerMap::default();
+                    for nla in NlasIterator::new(entry.value()) {
+                        let nla = &nla.context(
+                            "Invalid NL80211_ATTR_NAN_PEER_MAPS entry",
+                        )?;
+                        match Nl80211NanPeerMapNla::parse(nla)? {
+                            Nl80211NanPeerMapNla::MapId(v) => {
+                                map.map_id = Some(v)
+                            }
+                            Nl80211NanPeerMapNla::TimeSlots(v) => {
+                                map.time_slots = Some(v)
+                            }
+                            Nl80211NanPeerMapNla::Other(nla) => {
+                                map.other.push(nla)
+                            }
+                        }
+                    }
+                    maps.push(map);
+                }
+                Self::NanPeerMaps(maps)
+            }
+            NL80211_ATTR_RECEIVE_MULTICAST => Self::ReceiveMulticast,
+            NL80211_ATTR_RX_SIGNAL_DBM => {
+                let err_msg = format!(
+                    "Invalid NL80211_ATTR_RX_SIGNAL_DBM value {payload:?}"
+                );
+                let v = parse_u32(payload).context(err_msg)?;
+                Self::RxSignalDbm(i32::from_ne_bytes(v.to_ne_bytes()))
+            }
+            NL80211_ATTR_DONT_WAIT_FOR_ACK => Self::DontWaitForAck,
             NL80211_ATTR_MAX_NUM_AKM_SUITES => {
                 Self::MaxNumAkmSuites(parse_u16(payload).context(format!(
                     "Invalid NL80211_ATTR_MAX_NUM_AKM_SUITES {payload:?}"

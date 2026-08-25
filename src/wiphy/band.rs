@@ -567,6 +567,8 @@ const NL80211_IFTYPE_P2P_GO: u16 = 9;
 const NL80211_IFTYPE_P2P_DEVICE: u16 = 10;
 const NL80211_IFTYPE_OCB: u16 = 11;
 const NL80211_IFTYPE_NAN: u16 = 12;
+const NL80211_IFTYPE_NAN_DATA: u16 = 13;
+const NL80211_IFTYPE_PD: u16 = 14;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Nl80211IfType {
@@ -583,6 +585,12 @@ pub enum Nl80211IfType {
     P2pDevice,
     Ocb,
     Nan,
+    /// NAN data interface (netdev), see
+    /// [`Nl80211InterfaceType::NanData`](crate::Nl80211InterfaceType::NanData).
+    NanData,
+    /// PD device interface (not a netdev), see
+    /// [`Nl80211InterfaceType::Pd`](crate::Nl80211InterfaceType::Pd).
+    Pd,
     Other(u16),
 }
 
@@ -601,6 +609,8 @@ impl From<u16> for Nl80211IfType {
             NL80211_IFTYPE_P2P_DEVICE => Self::P2pDevice,
             NL80211_IFTYPE_OCB => Self::Ocb,
             NL80211_IFTYPE_NAN => Self::Nan,
+            NL80211_IFTYPE_NAN_DATA => Self::NanData,
+            NL80211_IFTYPE_PD => Self::Pd,
             _ => Self::Other(d),
         }
     }
@@ -621,6 +631,8 @@ impl From<&Nl80211IfType> for u16 {
             Nl80211IfType::P2pDevice => NL80211_IFTYPE_P2P_DEVICE,
             Nl80211IfType::Ocb => NL80211_IFTYPE_OCB,
             Nl80211IfType::Nan => NL80211_IFTYPE_NAN,
+            Nl80211IfType::NanData => NL80211_IFTYPE_NAN_DATA,
+            Nl80211IfType::Pd => NL80211_IFTYPE_PD,
             Nl80211IfType::Other(d) => *d,
         }
     }

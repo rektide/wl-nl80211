@@ -62,6 +62,12 @@ impl<T> Nl80211AttrsBuilder<T> {
         self.replace(Nl80211Attr::IfIndex(if_index))
     }
 
+    /// Target a non-netdev wireless device by its `NL80211_ATTR_WDEV`
+    /// identifier (e.g. NAN management or P2P device interfaces).
+    pub fn wdev(self, wdev: u64) -> Self {
+        self.replace(Nl80211Attr::Wdev(wdev))
+    }
+
     pub fn ssid(self, ssid: &str) -> Self {
         self.append(Nl80211Attr::Ssid(ssid.to_string()))
     }

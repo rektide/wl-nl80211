@@ -52,6 +52,8 @@ const NL80211_IFTYPE_P2P_GO: u32 = 9;
 const NL80211_IFTYPE_P2P_DEVICE: u32 = 10;
 const NL80211_IFTYPE_OCB: u32 = 11;
 const NL80211_IFTYPE_NAN: u32 = 12;
+const NL80211_IFTYPE_NAN_DATA: u32 = 13;
+const NL80211_IFTYPE_PD: u32 = 14;
 
 // Linux kernel data type `enum nl80211_iftype`
 /// (virtual) interface types
@@ -85,6 +87,14 @@ pub enum Nl80211InterfaceType {
     Ocb,
     /// NAN device interface type (not a netdev)
     Nan,
+    /// NAN data interface type (netdev); NAN data interfaces can only be
+    /// brought up (`IFF_UP`) when a NAN interface already exists and NAN has
+    /// been started with `NL80211_CMD_START_NAN`.
+    NanData,
+    /// PD device interface type, used by the kernel's proximity-detection /
+    /// paired-device operations (`NL80211_CMD_START_PD` / `STOP_PD`), which
+    /// mirror the NAN lifecycle commands. Not a netdev.
+    Pd,
     Other(u32),
 }
 
@@ -126,6 +136,8 @@ impl From<u32> for Nl80211InterfaceType {
             NL80211_IFTYPE_P2P_DEVICE => Self::P2pDevice,
             NL80211_IFTYPE_OCB => Self::Ocb,
             NL80211_IFTYPE_NAN => Self::Nan,
+            NL80211_IFTYPE_NAN_DATA => Self::NanData,
+            NL80211_IFTYPE_PD => Self::Pd,
             _ => Self::Other(d),
         }
     }
@@ -147,6 +159,8 @@ impl From<Nl80211InterfaceType> for u32 {
             Nl80211InterfaceType::P2pDevice => NL80211_IFTYPE_P2P_DEVICE,
             Nl80211InterfaceType::Ocb => NL80211_IFTYPE_OCB,
             Nl80211InterfaceType::Nan => NL80211_IFTYPE_NAN,
+            Nl80211InterfaceType::NanData => NL80211_IFTYPE_NAN_DATA,
+            Nl80211InterfaceType::Pd => NL80211_IFTYPE_PD,
             Nl80211InterfaceType::Other(d) => d,
         }
     }

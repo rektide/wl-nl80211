@@ -2,8 +2,7 @@
 
 use netlink_packet_core::DecodeError;
 
-pub(crate) fn write_u16(buffer: &mut [u8], value: u16) {
-    buffer[..2].copy_from_slice(&value.to_ne_bytes())
+pub(crate) fn write_u16(buffer: &mut [u8], value: u16) {    buffer[..2].copy_from_slice(&value.to_ne_bytes())
 }
 
 pub(crate) fn write_u16_le(buffer: &mut [u8], value: u16) {

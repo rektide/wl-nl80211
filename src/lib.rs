@@ -23,6 +23,7 @@ mod mac;
 mod macros;
 mod message;
 mod mlo;
+mod nan;
 mod rekey;
 mod rekey_request;
 mod scan;
@@ -58,7 +59,8 @@ pub use self::connect::{
     Nl80211ControlPortFrameRequest, Nl80211DelPmkRequest,
     Nl80211DelPmksaRequest, Nl80211Disconnect, Nl80211DisconnectRequest,
     Nl80211ExternalAuth, Nl80211ExternalAuthAction, Nl80211ExternalAuthRequest,
-    Nl80211FlushPmksaRequest, Nl80211Frame, Nl80211FrameRequest, Nl80211Pmk,
+    Nl80211FlushPmksaRequest, Nl80211Frame, Nl80211FrameRequest,
+    Nl80211FrameWaitCancelRequest, Nl80211Pmk,
     Nl80211Pmksa, Nl80211RegisterFrame, Nl80211RegisterFrameRequest,
     Nl80211SetPmkRequest, Nl80211SetPmksaRequest, Nl80211UseMfp,
     Nl80211WpaVersions,
@@ -94,6 +96,17 @@ pub use self::frame::{
 };
 pub use self::frame_type::{Ieee80211FrameType, Nl80211IfaceFrameType};
 pub use self::handle::Nl80211Handle;
+pub use self::nan::{
+    Nl80211FrameEvent, Nl80211FrameTxStatus, Nl80211NanBandConfig,
+    Nl80211NanCapabilities, Nl80211NanChannel, Nl80211NanChangeConfig,
+    Nl80211NanConfig, Nl80211NanEvent, Nl80211NanFunction,
+    Nl80211NanFunctionType, Nl80211NanHandle, Nl80211NanLocalSchedule,
+    Nl80211NanMatch, Nl80211NanPeerMap, Nl80211NanPeerSchedule,
+    Nl80211NanPhyCapabilities, Nl80211NanPublishType, Nl80211NanRequest,
+    Nl80211NanSrf, Nl80211NanStart, Nl80211NanTimeSlots,
+    Nl80211NanTermReason, NL80211_NAN_FUNC_SERVICE_ID_LEN,
+    NL80211_NAN_SCHED_NOT_AVAIL_SLOT,
+};
 pub use self::iface::{
     Nl80211IfaceComb, Nl80211IfaceCombAttribute, Nl80211IfaceCombLimit,
     Nl80211IfaceCombLimitAttribute, Nl80211Interface,
