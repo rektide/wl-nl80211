@@ -135,6 +135,30 @@ impl Nl80211ConnectionHandle {
         Nl80211KeyRequest::new(self.0.clone(), attributes)
     }
 
+    /// Change default-key attributes (`NL80211_CMD_SET_KEY`).
+    pub fn set_key(
+        &mut self,
+        attributes: Vec<Nl80211Attr>,
+    ) -> Nl80211KeyRequest {
+        Nl80211KeyRequest::with_command(
+            self.0.clone(),
+            crate::Nl80211Command::SetKey,
+            attributes,
+        )
+    }
+
+    /// Delete a key (`NL80211_CMD_DEL_KEY`).
+    pub fn delete_key(
+        &mut self,
+        attributes: Vec<Nl80211Attr>,
+    ) -> Nl80211KeyRequest {
+        Nl80211KeyRequest::with_command(
+            self.0.clone(),
+            crate::Nl80211Command::DelKey,
+            attributes,
+        )
+    }
+
     /// Hand GTK rekey material to the driver/firmware
     /// (`NL80211_CMD_SET_REKEY_OFFLOAD`), so the device can keep receiving
     /// while the host is suspended (WoWLAN).

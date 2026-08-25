@@ -545,6 +545,42 @@ fn test_captured_control_port_frame_event() {
     }
 }
 
+#[test]
+fn test_unexpected_frame_request_and_event() {
+    let request = crate::Nl80211UnexpectedFrameRequest::message(9);
+    assert_eq!(Nl80211Command::UnexpectedFrame, request.cmd);
+    assert_eq!(vec![Nl80211Attr::IfIndex(9)], request.attributes);
+    assert_eq!(
+        netlink_packet_core::NLM_F_REQUEST | netlink_packet_core::NLM_F_ACK,
+        crate::Nl80211UnexpectedFrameRequest::header_flags()
+    );
+
+    let raw = vec![
+        40, 0, 0, 0, 0x32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 83, 1, 0, 0, 8, 0,
+        3, 0, 9, 0, 0, 0, 10, 0, 6, 0, 1, 2, 3, 4, 5, 6, 0, 0,
+    ];
+    match parse_event(&raw).unwrap() {
+        Nl80211Event::UnexpectedFrame(event) => {
+            assert_eq!(9, event.if_index);
+            assert_eq!([1, 2, 3, 4, 5, 6], event.transmitter);
+            assert_eq!(Nl80211Command::UnexpectedFrame, event.message.cmd);
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
+
+    let malformed = vec![
+        28, 0, 0, 0, 0x32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 83, 1, 0, 0, 8, 0,
+        3, 0, 9, 0, 0, 0,
+    ];
+    assert!(matches!(
+        parse_event(&malformed),
+        Some(Nl80211Event::Unmodeled(Nl80211Message {
+            cmd: Nl80211Command::UnexpectedFrame,
+            ..
+        }))
+    ));
+}
+
 // NL80211_CMD_TRIGGER_SCAN event: the kernel announced a scan start.
 #[test]
 fn test_captured_scan_start_event() {

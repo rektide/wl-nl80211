@@ -40,19 +40,21 @@ use crate::{
     bytes::{write_i32, write_u16, write_u32, write_u64},
     scan::{NestedIndexedNlaList, Nla80211ScanFreqNlas, Nla80211ScanSsidNlas},
     wiphy::Nl80211Commands,
-    Ieee80211AkmSuite, Ieee80211CipherSuite, Ieee80211ExtendedCapability,
-    Ieee80211HtCapabilityMask, Ieee80211VhtCapability, Nl80211AuthType,
-    Nl80211Band, Nl80211BandTypes, Nl80211BssInfo, Nl80211ChannelWidth,
-    Nl80211Command, Nl80211CqmAttr, Nl80211ExtFeature, Nl80211ExtFeatures,
-    Nl80211ExternalAuthAction, Nl80211Features, Nl80211HtWiphyChannelType,
-    Nl80211IfMode, Nl80211IfTypeExtCapa, Nl80211IfTypeExtCapas,
-    Nl80211IfaceComb, Nl80211IfaceFrameType, Nl80211InterfaceType,
-    Nl80211InterfaceTypes, Nl80211KeyAttr, Nl80211MloLink,
-    Nl80211NanCapabilitiesAttr, Nl80211NanConfigAttr, Nl80211NanFunctionAttr,
-    Nl80211NanMatchAttr, Nl80211NanPeerMap, Nl80211RekeyData, Nl80211ScanFlags,
-    Nl80211SchedScanMatch, Nl80211SchedScanPlan, Nl80211StationInfo,
-    Nl80211SurveyInfo, Nl80211TransmitQueueStat, Nl80211UseMfp,
-    Nl80211WowlanTriggersSupport, Nl80211WpaVersions,
+    Ieee80211AkmSuite, Ieee80211CipherSuite, Ieee80211ElementHtCap,
+    Ieee80211ExtendedCapability, Ieee80211HtCapabilityMask,
+    Ieee80211VhtCapability, Nl80211AuthType, Nl80211Band, Nl80211BandTypes,
+    Nl80211BssInfo, Nl80211ChannelWidth, Nl80211Command, Nl80211CqmAttr,
+    Nl80211ExtFeature, Nl80211ExtFeatures, Nl80211ExternalAuthAction,
+    Nl80211Features, Nl80211HtWiphyChannelType, Nl80211IfMode,
+    Nl80211IfTypeExtCapa, Nl80211IfTypeExtCapas, Nl80211IfaceComb,
+    Nl80211IfaceFrameType, Nl80211InterfaceType, Nl80211InterfaceTypes,
+    Nl80211KeyAttr, Nl80211MloLink, Nl80211NanCapabilitiesAttr,
+    Nl80211NanConfigAttr, Nl80211NanFunctionAttr, Nl80211NanMatchAttr,
+    Nl80211NanPeerMap, Nl80211RekeyData, Nl80211ScanFlags,
+    Nl80211SchedScanMatch, Nl80211SchedScanPlan, Nl80211StationFlagUpdate,
+    Nl80211StationFlags, Nl80211StationInfo, Nl80211SurveyInfo,
+    Nl80211TransmitQueueStat, Nl80211UseMfp, Nl80211WowlanTriggersSupport,
+    Nl80211WpaVersions,
 };
 
 fn parse_cipher_suites(
@@ -215,7 +217,7 @@ const NL80211_ATTR_WIPHY_BANDS: u16 = 22;
 // const NL80211_ATTR_BSS_CTS_PROT:u16 = 28;
 // const NL80211_ATTR_BSS_SHORT_PREAMBLE:u16 = 29;
 // const NL80211_ATTR_BSS_SHORT_SLOT_TIME:u16 = 30;
-// const NL80211_ATTR_HT_CAPABILITY:u16 = 31;
+const NL80211_ATTR_HT_CAPABILITY: u16 = 31;
 const NL80211_ATTR_SUPPORTED_IFTYPES: u16 = 32;
 // const NL80211_ATTR_REG_ALPHA2:u16 = 33;
 // const NL80211_ATTR_REG_RULES:u16 = 34;
@@ -251,7 +253,7 @@ const NL80211_ATTR_WIPHY_FRAG_THRESHOLD: u16 = 63;
 const NL80211_ATTR_WIPHY_RTS_THRESHOLD: u16 = 64;
 // const NL80211_ATTR_TIMED_OUT:u16 = 65;
 const NL80211_ATTR_USE_MFP: u16 = 66;
-// const NL80211_ATTR_STA_FLAGS2:u16 = 67;
+const NL80211_ATTR_STA_FLAGS2: u16 = 67;
 // const NL80211_ATTR_CONTROL_PORT:u16 = 68;
 // const NL80211_ATTR_TESTDATA:u16 = 69;
 const NL80211_ATTR_PRIVACY: u16 = 70;
@@ -455,7 +457,7 @@ const NL80211_ATTR_TXQ_STATS: u16 = 265;
 const NL80211_ATTR_TXQ_LIMIT: u16 = 266;
 const NL80211_ATTR_TXQ_MEMORY_LIMIT: u16 = 267;
 const NL80211_ATTR_TXQ_QUANTUM: u16 = 268;
-// const NL80211_ATTR_HE_CAPABILITY:u16 = 269;
+const NL80211_ATTR_HE_CAPABILITY: u16 = 269;
 // const NL80211_ATTR_FTM_RESPONDER:u16 = 270;
 // const NL80211_ATTR_FTM_RESPONDER_STATS:u16 = 271;
 // const NL80211_ATTR_TIMEOUT:u16 = 272;
@@ -561,6 +563,10 @@ pub enum Nl80211Attr {
     WiphyTxPowerLevel(u32),
     Ssid(String),
     StationInfo(Vec<Nl80211StationInfo>),
+    /// Station flag mask and values (`struct nl80211_sta_flag_update`).
+    StationFlags2(Nl80211StationFlagUpdate),
+    /// Exact 26-octet HT capability body used by station commands.
+    HtCapability(Ieee80211ElementHtCap),
     SurveyInfo(Vec<Nl80211SurveyInfo>),
     TransmitQueueStats(Vec<Nl80211TransmitQueueStat>),
     TransmitQueueLimit(u32),
@@ -635,6 +641,9 @@ pub enum Nl80211Attr {
     ExtCapMask(Ieee80211ExtendedCapability),
     VhtCap(Ieee80211VhtCapability),
     VhtCapMask(Ieee80211VhtCapability),
+    /// HE capability body used by station commands. The kernel accepts
+    /// variable lengths from 16 through 54 octets.
+    HeCapability(Vec<u8>),
     MaxCsaCounters(u8),
     WiphySelfManagedReg,
     SchedScanMaxReqs(u32),
@@ -883,6 +892,8 @@ impl Nla for Nl80211Attr {
             | Self::NanSequenceId(_) => 1,
             Self::TransmitQueueStats(nlas) => nlas.as_slice().buffer_len(),
             Self::StationInfo(nlas) => nlas.as_slice().buffer_len(),
+            Self::StationFlags2(_) => 8,
+            Self::HtCapability(capability) => capability.buffer_len(),
             Self::SurveyInfo(nlas) => nlas.as_slice().buffer_len(),
             Self::MloLinks(links) => links.as_slice().buffer_len(),
             Self::MaxScanIeLen(_) | Self::MaxSchedScanIeLen(_) => 2,
@@ -919,6 +930,7 @@ impl Nla for Nl80211Attr {
             Self::ExtCapMask(v) => v.len(),
             Self::VhtCap(v) => v.buffer_len(),
             Self::VhtCapMask(v) => v.buffer_len(),
+            Self::HeCapability(v) => v.len(),
             Self::MaxCsaCounters(_) => 1,
             Self::IfTypeExtCap(s) => {
                 Nl80211IfTypeExtCapas::from(s).as_slice().buffer_len()
@@ -1008,6 +1020,8 @@ impl Nla for Nl80211Attr {
             Self::WiphyTxPowerLevel(_) => NL80211_ATTR_WIPHY_TX_POWER_LEVEL,
             Self::Ssid(_) => NL80211_ATTR_SSID,
             Self::StationInfo(_) => NL80211_ATTR_STA_INFO,
+            Self::StationFlags2(_) => NL80211_ATTR_STA_FLAGS2,
+            Self::HtCapability(_) => NL80211_ATTR_HT_CAPABILITY,
             Self::SurveyInfo(_) => NL80211_ATTR_SURVEY_INFO,
             Self::SurveyRadioStats => NL80211_ATTR_SURVEY_RADIO_STATS,
             Self::TransmitQueueStats(_) => NL80211_ATTR_TXQ_STATS,
@@ -1075,6 +1089,7 @@ impl Nla for Nl80211Attr {
             Self::ExtCapMask(_) => NL80211_ATTR_EXT_CAPA_MASK,
             Self::VhtCap(_) => NL80211_ATTR_VHT_CAPABILITY,
             Self::VhtCapMask(_) => NL80211_ATTR_VHT_CAPABILITY_MASK,
+            Self::HeCapability(_) => NL80211_ATTR_HE_CAPABILITY,
             Self::MaxCsaCounters(_) => NL80211_ATTR_MAX_CSA_COUNTERS,
             Self::WiphySelfManagedReg => NL80211_ATTR_WIPHY_SELF_MANAGED_REG,
             Self::SchedScanMaxReqs(_) => NL80211_ATTR_SCHED_SCAN_MAX_REQS,
@@ -1239,6 +1254,11 @@ impl Nla for Nl80211Attr {
             Self::WiphyChannelType(d) => write_u32(buffer, (*d).into()),
             Self::ChannelWidth(d) => write_u32(buffer, (*d).into()),
             Self::StationInfo(nlas) => nlas.as_slice().emit(buffer),
+            Self::StationFlags2(flags) => {
+                write_u32(&mut buffer[..4], flags.mask.bits());
+                write_u32(&mut buffer[4..], flags.set.bits());
+            }
+            Self::HtCapability(capability) => capability.emit(buffer),
             Self::SurveyInfo(nlas) => nlas.as_slice().emit(buffer),
             Self::TransmitQueueStats(nlas) => nlas.as_slice().emit(buffer),
             Self::MloLinks(links) => links.as_slice().emit(buffer),
@@ -1289,6 +1309,7 @@ impl Nla for Nl80211Attr {
             Self::ExtCapMask(v) => v.emit(buffer),
             Self::VhtCap(v) => v.emit(buffer),
             Self::VhtCapMask(v) => v.emit(buffer),
+            Self::HeCapability(v) => buffer.copy_from_slice(v),
             Self::MaxCsaCounters(v) => buffer[0] = *v,
             Self::IfTypeExtCap(s) => {
                 Nl80211IfTypeExtCapas::from(s).as_slice().emit(buffer)
@@ -1554,6 +1575,38 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>> for Nl80211Attr {
                     );
                 }
                 Self::StationInfo(nlas)
+            }
+            NL80211_ATTR_STA_FLAGS2 => {
+                if payload.len() != 8 {
+                    return Err(format!(
+                        "Invalid NL80211_ATTR_STA_FLAGS2 length {}, expected 8",
+                        payload.len()
+                    )
+                    .into());
+                }
+                Self::StationFlags2(Nl80211StationFlagUpdate {
+                    mask: Nl80211StationFlags::from_bits_retain(
+                        parse_u32(&payload[..4]).context(
+                            "Invalid NL80211_ATTR_STA_FLAGS2 mask",
+                        )?,
+                    ),
+                    set: Nl80211StationFlags::from_bits_retain(
+                        parse_u32(&payload[4..]).context(
+                            "Invalid NL80211_ATTR_STA_FLAGS2 set",
+                        )?,
+                    ),
+                })
+            }
+            NL80211_ATTR_HT_CAPABILITY => {
+                if payload.len() != Ieee80211ElementHtCap::LENGTH {
+                    return Err(format!(
+                        "Invalid NL80211_ATTR_HT_CAPABILITY length {}, expected {}",
+                        payload.len(),
+                        Ieee80211ElementHtCap::LENGTH
+                    )
+                    .into());
+                }
+                Self::HtCapability(Ieee80211ElementHtCap::parse(payload)?)
             }
             NL80211_ATTR_SURVEY_INFO => {
                 let err_msg = format!(
@@ -1900,6 +1953,16 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>> for Nl80211Attr {
             }
             NL80211_ATTR_VHT_CAPABILITY_MASK => {
                 Self::VhtCapMask(Ieee80211VhtCapability::parse(payload)?)
+            }
+            NL80211_ATTR_HE_CAPABILITY => {
+                if !(16..=54).contains(&payload.len()) {
+                    return Err(format!(
+                        "Invalid NL80211_ATTR_HE_CAPABILITY length {}, expected 16..=54",
+                        payload.len()
+                    )
+                    .into());
+                }
+                Self::HeCapability(payload.to_vec())
             }
             NL80211_ATTR_MAX_CSA_COUNTERS => {
                 Self::MaxCsaCounters(parse_u8(payload).context(format!(

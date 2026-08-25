@@ -27,6 +27,15 @@ pub struct Nl80211FrameEvent {
     pub attributes: Vec<Nl80211Attr>,
 }
 
+/// Unknown transmitter reported to a socket subscribed with
+/// `NL80211_CMD_UNEXPECTED_FRAME`.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Nl80211UnexpectedFrameEvent {
+    pub if_index: u32,
+    pub transmitter: [u8; 6],
+    pub message: Nl80211Message,
+}
+
 /// An unsolicited nl80211 event received from the kernel. Events can arrive
 /// through a multicast group, owner-unicast delivery, or a per-socket frame
 /// registration.
@@ -48,17 +57,25 @@ pub enum Nl80211Event {
         ies: Option<Vec<u8>>,
     },
     /// `NL80211_CMD_CONNECT` event: the connection result.
-    ConnectResult { status: Ieee80211StatusCode },
+    ConnectResult {
+        status: Ieee80211StatusCode,
+    },
     /// `NL80211_CMD_DISCONNECT` event: the IEEE 802.11 reason code.
-    Disconnect { reason: Ieee80211ReasonCode },
+    Disconnect {
+        reason: Ieee80211ReasonCode,
+    },
     /// `NL80211_CMD_DEAUTHENTICATE` event: the AP deauthenticated the STA;
     /// `reason` is the IEEE 802.11 reason code (e.g. 2
     /// `PrevAuthNotValid` / 23 `Ieee8021xFailed` indicate a fatal
     /// credential problem, anything else is transient).
-    Deauthenticated { reason: Ieee80211ReasonCode },
+    Deauthenticated {
+        reason: Ieee80211ReasonCode,
+    },
     /// `NL80211_CMD_DISASSOCIATE` event: the AP disassociated the STA;
     /// `reason` is the IEEE 802.11 reason code.
-    Disassociated { reason: Ieee80211ReasonCode },
+    Disassociated {
+        reason: Ieee80211ReasonCode,
+    },
     /// `NL80211_CMD_FRAME` event preserving frame metadata.
     FrameDetailed(Nl80211FrameEvent),
     /// `NL80211_CMD_FRAME_TX_STATUS` event preserving correlation and status
@@ -66,7 +83,9 @@ pub enum Nl80211Event {
     FrameTxStatusDetailed(Nl80211FrameEvent),
     /// `NL80211_CMD_CONTROL_PORT_FRAME` event: an EAPOL (802.1X control
     /// port) frame received over nl80211.
-    ControlPortFrame { frame: Vec<u8> },
+    ControlPortFrame {
+        frame: Vec<u8>,
+    },
     /// `NL80211_CMD_PORT_AUTHORIZED` event: the driver authorized the
     /// control port for the peer.
     PortAuthorized,
@@ -81,13 +100,16 @@ pub enum Nl80211Event {
     /// `NL80211_CMD_SET_WOWLAN` event: the device woke up while the host
     /// was suspended; `reasons` carries the `NL80211_ATTR_WOWLAN_TRIGGERS`
     /// sub-attributes reported by `cfg80211_report_wowlan_wakeup()`.
-    WowlanWakeup { reasons: Vec<Nl80211WowlanWakeup> },
+    WowlanWakeup {
+        reasons: Vec<Nl80211WowlanWakeup>,
+    },
     /// `NL80211_CMD_NOTIFY_CQM` event: the connection quality monitor
     /// reported an RSSI threshold crossing of the connected AP. `wiphy` /
     /// `if_index` identify the reporting interface, `mac` the peer (when
     /// the kernel included it) and `events` the `NL80211_ATTR_CQM`
     /// sub-attributes (threshold crossing direction, RSSI level, ...).
     CqmRssi(Nl80211CqmRssiEvent),
+    UnexpectedFrame(Nl80211UnexpectedFrameEvent),
     /// NAN owner-unicast or multicast event with the complete source message.
     Nan(Nl80211NanEvent),
     /// Any other command, preserving the complete unmodeled message.
@@ -166,6 +188,9 @@ impl Nl80211Event {
                             Nl80211Command::NotifyCqm => {
                                 Some(parse_cqm(&nl_msg))
                             }
+                            Nl80211Command::UnexpectedFrame => {
+                                Some(parse_unexpected_frame(nl_msg))
+                            }
                             Nl80211Command::NanNextDwNotification
                             | Nl80211Command::NanClusterJoined
                             | Nl80211Command::NanSchedUpdateDone
@@ -206,6 +231,27 @@ impl Nl80211Event {
             }
             _ => None,
         }
+    }
+}
+
+fn parse_unexpected_frame(message: Nl80211Message) -> Nl80211Event {
+    let if_index = message.attributes.iter().find_map(|attr| match attr {
+        Nl80211Attr::IfIndex(value) => Some(*value),
+        _ => None,
+    });
+    let transmitter = message.attributes.iter().find_map(|attr| match attr {
+        Nl80211Attr::Mac(value) => Some(*value),
+        _ => None,
+    });
+    match (if_index, transmitter) {
+        (Some(if_index), Some(transmitter)) => {
+            Nl80211Event::UnexpectedFrame(Nl80211UnexpectedFrameEvent {
+                if_index,
+                transmitter,
+                message,
+            })
+        }
+        _ => Nl80211Event::Unmodeled(message),
     }
 }
 

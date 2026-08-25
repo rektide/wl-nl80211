@@ -319,3 +319,81 @@ fn test_new_key_bigtk_convenience() {
         parse_message_attributes(&bigtk)
     );
 }
+
+#[test]
+fn test_nan_key_lifecycle_messages() {
+    let peer = [1, 2, 3, 4, 5, 6];
+    let new = Nl80211Key::nan_pairwise(
+        crate::Nl80211InterfaceId::Wdev(0x1122),
+        peer,
+        vec![0xaa; 16],
+        Ieee80211CipherSuite::Ccmp128,
+    )
+    .unwrap()
+    .build_new_message();
+    assert_eq!(Nl80211Command::NewKey, new.cmd);
+    assert_eq!(Nl80211Attr::Wdev(0x1122), new.attributes[0]);
+
+    let set = Nl80211Message {
+        cmd: Nl80211Command::SetKey,
+        attributes: Nl80211Key::set_default(
+            crate::Nl80211InterfaceId::IfIndex(9),
+            1,
+            vec![Nl80211KeyDefaultType::Multicast],
+        ),
+    };
+    let mut set_raw = vec![0; set.buffer_len()];
+    set.emit(&mut set_raw);
+    assert_eq!(Nl80211Command::SetKey, set.cmd);
+    assert_eq!(
+        vec![
+            8, 0, 3, 0, 9, 0, 0, 0, 24, 0, 80, 0, 5, 0, 2, 0, 1, 0, 0, 0, 4, 0,
+            5, 0, 8, 0, 8, 0, 4, 0, 2, 0,
+        ],
+        set_raw
+    );
+
+    let delete = Nl80211Message {
+        cmd: Nl80211Command::DelKey,
+        attributes: Nl80211Key::delete(
+            crate::Nl80211InterfaceId::IfIndex(9),
+            Some(peer),
+            0,
+            Nl80211KeyType::Pairwise,
+        ),
+    };
+    let mut delete_raw = vec![0; delete.buffer_len()];
+    delete.emit(&mut delete_raw);
+    assert_eq!(Nl80211Command::DelKey, delete.cmd);
+    assert_eq!(
+        vec![
+            8, 0, 3, 0, 9, 0, 0, 0, 10, 0, 6, 0, 1, 2, 3, 4, 5, 6, 0, 0, 20, 0,
+            80, 0, 5, 0, 2, 0, 0, 0, 0, 0, 8, 0, 7, 0, 1, 0, 0, 0,
+        ],
+        delete_raw
+    );
+
+    assert!(Nl80211Key::nan_pairwise(
+        crate::Nl80211InterfaceId::IfIndex(9),
+        peer,
+        vec![0; 16],
+        Ieee80211CipherSuite::Tkip,
+    )
+    .is_err());
+    let debug = format!(
+        "{:?}",
+        Nl80211Key::nan_group(
+            crate::Nl80211InterfaceId::IfIndex(9),
+            None,
+            vec![0xab; 32],
+            1,
+            Ieee80211CipherSuite::Gcmp256,
+        )
+        .unwrap()
+    );
+    assert!(debug.contains("<redacted>"));
+    assert!(!debug.contains("171"));
+    let attr_debug = format!("{:?}", Nl80211KeyAttr::Data(vec![0xab; 16]));
+    assert!(attr_debug.contains("redacted"));
+    assert!(!attr_debug.contains("171"));
+}

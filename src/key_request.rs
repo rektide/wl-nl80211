@@ -6,8 +6,8 @@ use netlink_packet_generic::GenlMessage;
 
 use crate::{
     nl80211_execute, Ieee80211CipherSuite, Nl80211Attr, Nl80211Command,
-    Nl80211Error, Nl80211Handle, Nl80211KeyAttr, Nl80211KeyDefaultType,
-    Nl80211KeyType, Nl80211Message,
+    Nl80211Error, Nl80211Handle, Nl80211InterfaceId, Nl80211KeyAttr,
+    Nl80211KeyDefaultType, Nl80211KeyType, Nl80211Message,
 };
 
 /// Helper to build the attribute list for a `NL80211_CMD_NEW_KEY` request
@@ -23,8 +23,15 @@ impl Nl80211Key {
     /// Start building a `NL80211_CMD_NEW_KEY` request for `if_index`.
     #[allow(clippy::new_ret_no_self)]
     pub fn new(if_index: u32) -> Nl80211KeyRequestBuilder {
+        Self::for_interface(Nl80211InterfaceId::IfIndex(if_index))
+    }
+
+    /// Start building a key request for an ifindex or non-netdev wdev.
+    pub fn for_interface(
+        interface: Nl80211InterfaceId,
+    ) -> Nl80211KeyRequestBuilder {
         Nl80211KeyRequestBuilder {
-            if_index,
+            interface,
             mac: None,
             key_data: Vec::new(),
             key_index: 0,
@@ -36,6 +43,77 @@ impl Nl80211Key {
         }
     }
 
+    /// Checked NAN pairwise-key builder. NAN data interfaces currently accept
+    /// only CCMP-128 and GCMP-256 data ciphers.
+    pub fn nan_pairwise(
+        interface: Nl80211InterfaceId,
+        peer_mac: [u8; 6],
+        key_data: Vec<u8>,
+        cipher: Ieee80211CipherSuite,
+    ) -> Result<Nl80211KeyRequestBuilder, &'static str> {
+        validate_nan_key(&key_data, cipher)?;
+        Ok(Self::for_interface(interface)
+            .mac(peer_mac)
+            .key_data(key_data)
+            .cipher(cipher)
+            .key_type(Nl80211KeyType::Pairwise))
+    }
+
+    /// Checked NAN group-key builder. A peer MAC addresses a per-station group
+    /// key; no peer MAC addresses an interface multicast key.
+    pub fn nan_group(
+        interface: Nl80211InterfaceId,
+        peer_mac: Option<[u8; 6]>,
+        key_data: Vec<u8>,
+        key_index: u8,
+        cipher: Ieee80211CipherSuite,
+    ) -> Result<Nl80211KeyRequestBuilder, &'static str> {
+        validate_nan_key(&key_data, cipher)?;
+        let mut builder = Self::for_interface(interface)
+            .key_data(key_data)
+            .key_index(key_index)
+            .cipher(cipher)
+            .key_type(Nl80211KeyType::Group);
+        if let Some(mac) = peer_mac {
+            builder = builder.mac(mac);
+        }
+        Ok(builder)
+    }
+
+    /// Attributes for selecting a default group key with SET_KEY.
+    pub fn set_default(
+        interface: Nl80211InterfaceId,
+        key_index: u8,
+        default_types: Vec<Nl80211KeyDefaultType>,
+    ) -> Vec<Nl80211Attr> {
+        vec![
+            interface.into_attr(),
+            Nl80211Attr::Key(vec![
+                Nl80211KeyAttr::Idx(key_index),
+                Nl80211KeyAttr::Default,
+                Nl80211KeyAttr::DefaultTypes(default_types),
+            ]),
+        ]
+    }
+
+    /// Attributes identifying a key for DEL_KEY.
+    pub fn delete(
+        interface: Nl80211InterfaceId,
+        peer_mac: Option<[u8; 6]>,
+        key_index: u8,
+        key_type: Nl80211KeyType,
+    ) -> Vec<Nl80211Attr> {
+        let mut attributes = vec![interface.into_attr()];
+        if let Some(mac) = peer_mac {
+            attributes.push(Nl80211Attr::Mac(mac));
+        }
+        attributes.push(Nl80211Attr::Key(vec![
+            Nl80211KeyAttr::Idx(key_index),
+            Nl80211KeyAttr::Type(key_type),
+        ]));
+        attributes
+    }
+
     /// Convenience for installing the pairwise (unicast) key: CCMP-128 at
     /// key index 0 for `peer_mac`.
     pub fn new_ptk(
@@ -43,7 +121,19 @@ impl Nl80211Key {
         peer_mac: [u8; 6],
         key_data: Vec<u8>,
     ) -> Nl80211KeyRequestBuilder {
-        Self::new(if_index)
+        Self::new_ptk_for_interface(
+            Nl80211InterfaceId::IfIndex(if_index),
+            peer_mac,
+            key_data,
+        )
+    }
+
+    pub fn new_ptk_for_interface(
+        interface: Nl80211InterfaceId,
+        peer_mac: [u8; 6],
+        key_data: Vec<u8>,
+    ) -> Nl80211KeyRequestBuilder {
+        Self::for_interface(interface)
             .mac(peer_mac)
             .key_data(key_data)
             .key_type(Nl80211KeyType::Pairwise)
@@ -57,7 +147,19 @@ impl Nl80211Key {
         key_data: Vec<u8>,
         key_index: u8,
     ) -> Nl80211KeyRequestBuilder {
-        Self::new(if_index)
+        Self::new_gtk_for_interface(
+            Nl80211InterfaceId::IfIndex(if_index),
+            key_data,
+            key_index,
+        )
+    }
+
+    pub fn new_gtk_for_interface(
+        interface: Nl80211InterfaceId,
+        key_data: Vec<u8>,
+        key_index: u8,
+    ) -> Nl80211KeyRequestBuilder {
+        Self::for_interface(interface)
             .key_data(key_data)
             .key_index(key_index)
             .key_type(Nl80211KeyType::Group)
@@ -75,7 +177,21 @@ impl Nl80211Key {
         key_index: u8,
         seq: Vec<u8>,
     ) -> Nl80211KeyRequestBuilder {
-        Self::new(if_index)
+        Self::new_igtk_for_interface(
+            Nl80211InterfaceId::IfIndex(if_index),
+            key_data,
+            key_index,
+            seq,
+        )
+    }
+
+    pub fn new_igtk_for_interface(
+        interface: Nl80211InterfaceId,
+        key_data: Vec<u8>,
+        key_index: u8,
+        seq: Vec<u8>,
+    ) -> Nl80211KeyRequestBuilder {
+        Self::for_interface(interface)
             .key_data(key_data)
             .key_index(key_index)
             .cipher(Ieee80211CipherSuite::BipCmac128)
@@ -94,7 +210,21 @@ impl Nl80211Key {
         key_index: u8,
         seq: Vec<u8>,
     ) -> Nl80211KeyRequestBuilder {
-        Self::new(if_index)
+        Self::new_bigtk_for_interface(
+            Nl80211InterfaceId::IfIndex(if_index),
+            key_data,
+            key_index,
+            seq,
+        )
+    }
+
+    pub fn new_bigtk_for_interface(
+        interface: Nl80211InterfaceId,
+        key_data: Vec<u8>,
+        key_index: u8,
+        seq: Vec<u8>,
+    ) -> Nl80211KeyRequestBuilder {
+        Self::for_interface(interface)
             .key_data(key_data)
             .key_index(key_index)
             .cipher(Ieee80211CipherSuite::BipCmac128)
@@ -104,9 +234,8 @@ impl Nl80211Key {
 }
 
 /// Builder for the attributes of a `NL80211_CMD_NEW_KEY` request.
-#[derive(Debug)]
 pub struct Nl80211KeyRequestBuilder {
-    if_index: u32,
+    interface: Nl80211InterfaceId,
     mac: Option<[u8; 6]>,
     key_data: Vec<u8>,
     key_index: u8,
@@ -115,6 +244,23 @@ pub struct Nl80211KeyRequestBuilder {
     key_type: Option<Nl80211KeyType>,
     default_mgmt: bool,
     default_types: Vec<Nl80211KeyDefaultType>,
+}
+
+impl std::fmt::Debug for Nl80211KeyRequestBuilder {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Nl80211KeyRequestBuilder")
+            .field("interface", &self.interface)
+            .field("mac", &self.mac)
+            .field("key_data", &"<redacted>")
+            .field("key_index", &self.key_index)
+            .field("cipher", &self.cipher)
+            .field("seq", &self.seq)
+            .field("key_type", &self.key_type)
+            .field("default_mgmt", &self.default_mgmt)
+            .field("default_types", &self.default_types)
+            .finish()
+    }
 }
 
 impl Nl80211KeyRequestBuilder {
@@ -194,12 +340,36 @@ impl Nl80211KeyRequestBuilder {
         if !self.default_types.is_empty() {
             key.push(Nl80211KeyAttr::DefaultTypes(self.default_types));
         }
-        let mut attributes = vec![Nl80211Attr::IfIndex(self.if_index)];
+        let mut attributes = vec![self.interface.into_attr()];
         if let Some(mac) = self.mac {
             attributes.push(Nl80211Attr::Mac(mac));
         }
         attributes.push(Nl80211Attr::Key(key));
         attributes
+    }
+
+    /// Build a NEW_KEY message without sending it.
+    pub fn build_new_message(self) -> Nl80211Message {
+        Nl80211Message {
+            cmd: Nl80211Command::NewKey,
+            attributes: self.build(),
+        }
+    }
+
+    /// Build a SET_KEY message without sending it.
+    pub fn build_set_message(self) -> Nl80211Message {
+        Nl80211Message {
+            cmd: Nl80211Command::SetKey,
+            attributes: self.build(),
+        }
+    }
+
+    /// Build a DEL_KEY message without sending it.
+    pub fn build_delete_message(self) -> Nl80211Message {
+        Nl80211Message {
+            cmd: Nl80211Command::DelKey,
+            attributes: self.build(),
+        }
     }
 }
 
@@ -207,6 +377,7 @@ impl Nl80211KeyRequestBuilder {
 pub struct Nl80211KeyRequest {
     handle: Nl80211Handle,
     attributes: Vec<Nl80211Attr>,
+    command: Nl80211Command,
 }
 
 impl Nl80211KeyRequest {
@@ -214,7 +385,25 @@ impl Nl80211KeyRequest {
         handle: Nl80211Handle,
         attributes: Vec<Nl80211Attr>,
     ) -> Self {
-        Nl80211KeyRequest { handle, attributes }
+        Nl80211KeyRequest {
+            handle,
+            attributes,
+            command: Nl80211Command::NewKey,
+        }
+    }
+
+    /// Construct a raw key lifecycle request. This is the escape hatch for
+    /// generic SET_KEY and DEL_KEY attribute combinations.
+    pub fn with_command(
+        handle: Nl80211Handle,
+        command: Nl80211Command,
+        attributes: Vec<Nl80211Attr>,
+    ) -> Self {
+        Self {
+            handle,
+            attributes,
+            command,
+        }
     }
 
     /// Send the `NL80211_CMD_NEW_KEY` request.
@@ -227,12 +416,28 @@ impl Nl80211KeyRequest {
         let Nl80211KeyRequest {
             mut handle,
             attributes,
+            command,
         } = self;
         let nl80211_msg = Nl80211Message {
-            cmd: Nl80211Command::NewKey,
+            cmd: command,
             attributes,
         };
         nl80211_execute(&mut handle, nl80211_msg, NLM_F_REQUEST | NLM_F_ACK)
             .await
     }
+}
+
+fn validate_nan_key(
+    key_data: &[u8],
+    cipher: Ieee80211CipherSuite,
+) -> Result<(), &'static str> {
+    let expected_len = match cipher {
+        Ieee80211CipherSuite::Ccmp128 => 16,
+        Ieee80211CipherSuite::Gcmp256 => 32,
+        _ => return Err("NAN data keys support only CCMP-128 and GCMP-256"),
+    };
+    if key_data.len() != expected_len {
+        return Err("NAN key length does not match cipher");
+    }
+    Ok(())
 }

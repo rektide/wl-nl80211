@@ -121,7 +121,7 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>>
 /// install a key with `NL80211_CMD_NEW_KEY` / `NL80211_CMD_SET_KEY`.
 ///
 /// Mirrors the kernel `enum nl80211_key_attributes`.
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(PartialEq, Eq, Clone)]
 #[non_exhaustive]
 pub enum Nl80211KeyAttr {
     /// Key material (e.g. the 16-byte CCMP temporal key).
@@ -146,6 +146,40 @@ pub enum Nl80211KeyAttr {
     DefaultTypes(Vec<Nl80211KeyDefaultType>),
     /// Any other / kernel-version-specific sub-attribute.
     Other(DefaultNla),
+}
+
+impl std::fmt::Debug for Nl80211KeyAttr {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Data(data) => formatter
+                .debug_tuple("Data")
+                .field(&format_args!("<redacted; {} bytes>", data.len()))
+                .finish(),
+            Self::Idx(value) => {
+                formatter.debug_tuple("Idx").field(value).finish()
+            }
+            Self::Cipher(value) => {
+                formatter.debug_tuple("Cipher").field(value).finish()
+            }
+            Self::Seq(value) => {
+                formatter.debug_tuple("Seq").field(value).finish()
+            }
+            Self::Default => formatter.write_str("Default"),
+            Self::DefaultMgmt => formatter.write_str("DefaultMgmt"),
+            Self::Type(value) => {
+                formatter.debug_tuple("Type").field(value).finish()
+            }
+            Self::Mode(value) => {
+                formatter.debug_tuple("Mode").field(value).finish()
+            }
+            Self::DefaultTypes(value) => {
+                formatter.debug_tuple("DefaultTypes").field(value).finish()
+            }
+            Self::Other(value) => {
+                formatter.debug_tuple("Other").field(value).finish()
+            }
+        }
+    }
 }
 
 impl Nla for Nl80211KeyAttr {

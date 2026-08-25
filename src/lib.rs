@@ -83,7 +83,9 @@ pub use self::element::{
     Ieee80211RsnExtCapbilities,
 };
 pub use self::error::Nl80211Error;
-pub use self::event::{Nl80211Event, Nl80211FrameEvent};
+pub use self::event::{
+    Nl80211Event, Nl80211FrameEvent, Nl80211UnexpectedFrameEvent,
+};
 pub use self::event_status::{Ieee80211ReasonCode, Ieee80211StatusCode};
 pub use self::ext_cap::{
     Ieee80211ExtendedCapability, Nl80211IfTypeExtCapa, Nl80211IfTypeExtCapas,
@@ -136,10 +138,12 @@ pub use self::scan::{
     Nl80211SchedScanPlanAttr,
 };
 pub use self::station::{
-    Nl80211EhtGi, Nl80211EhtRuAllocation, Nl80211HeGi, Nl80211HeRuAllocation,
-    Nl80211MeshPowerMode, Nl80211PeerLinkState, Nl80211RateInfo,
+    station_message, Nl80211EhtGi, Nl80211EhtRuAllocation, Nl80211HeGi,
+    Nl80211HeRuAllocation, Nl80211MeshPowerMode, Nl80211NanNdiStation,
+    Nl80211NanNmiStation, Nl80211PeerLinkState, Nl80211RateInfo,
     Nl80211StationBssParam, Nl80211StationFlagUpdate, Nl80211StationFlags,
     Nl80211StationGetRequest, Nl80211StationHandle, Nl80211StationInfo,
+    Nl80211StationRequest, Nl80211UnexpectedFrameRequest,
 };
 pub use self::stats::{
     NestedNl80211TidStats, Nl80211TidStats, Nl80211TransmitQueueStat,

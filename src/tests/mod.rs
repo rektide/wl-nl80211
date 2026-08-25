@@ -14,6 +14,7 @@ mod nan_foundation;
 mod register_frame;
 mod roaming;
 mod scan;
+mod station;
 mod wowlan;
 
 use netlink_packet_core::{Emitable, NlasIterator, Parseable};
