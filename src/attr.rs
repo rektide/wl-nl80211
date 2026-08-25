@@ -47,10 +47,12 @@ use crate::{
     Nl80211ExternalAuthAction, Nl80211Features, Nl80211HtWiphyChannelType,
     Nl80211IfMode, Nl80211IfTypeExtCapa, Nl80211IfTypeExtCapas,
     Nl80211IfaceComb, Nl80211IfaceFrameType, Nl80211InterfaceType,
-    Nl80211InterfaceTypes, Nl80211KeyAttr, Nl80211MloLink, Nl80211RekeyData,
-    Nl80211ScanFlags, Nl80211SchedScanMatch, Nl80211SchedScanPlan,
-    Nl80211StationInfo, Nl80211SurveyInfo, Nl80211TransmitQueueStat,
-    Nl80211UseMfp, Nl80211WowlanTriggersSupport, Nl80211WpaVersions,
+    Nl80211InterfaceTypes, Nl80211KeyAttr, Nl80211MloLink,
+    Nl80211NanCapabilitiesAttr, Nl80211NanConfigAttr, Nl80211NanFunctionAttr,
+    Nl80211NanMatchAttr, Nl80211NanPeerMap, Nl80211RekeyData, Nl80211ScanFlags,
+    Nl80211SchedScanMatch, Nl80211SchedScanPlan, Nl80211StationInfo,
+    Nl80211SurveyInfo, Nl80211TransmitQueueStat, Nl80211UseMfp,
+    Nl80211WowlanTriggersSupport, Nl80211WpaVersions,
 };
 
 fn parse_cipher_suites(
@@ -422,10 +424,10 @@ const NL80211_ATTR_IFTYPE_EXT_CAPA: u16 = 230;
 const NL80211_ATTR_MEASUREMENT_DURATION: u16 = 235;
 // const NL80211_ATTR_MEASUREMENT_DURATION_MANDATORY:u16 = 236;
 // const NL80211_ATTR_MESH_PEER_AID:u16 = 237;
-// const NL80211_ATTR_NAN_MASTER_PREF:u16 = 238;
+const NL80211_ATTR_NAN_MASTER_PREF: u16 = 238;
 const NL80211_ATTR_BANDS: u16 = 239;
-// const NL80211_ATTR_NAN_FUNC:u16 = 240;
-// const NL80211_ATTR_NAN_MATCH:u16 = 241;
+const NL80211_ATTR_NAN_FUNC: u16 = 240;
+const NL80211_ATTR_NAN_MATCH: u16 = 241;
 // const NL80211_ATTR_FILS_KEK:u16 = 242;
 // const NL80211_ATTR_FILS_NONCES:u16 = 243;
 // const NL80211_ATTR_MULTICAST_TO_UNICAST_ENABLED:u16 = 244;
@@ -518,6 +520,22 @@ const NL80211_ATTR_MAX_HW_TIMESTAMP_PEERS: u16 = 323;
 // const NL80211_ATTR_ASSOC_SPP_AMSDU:u16 = 330;
 // const NL80211_ATTR_WIPHY_RADIOS:u16 = 331;
 // const NL80211_ATTR_WIPHY_INTERFACE_COMBINATIONS:u16 = 332;
+const NL80211_ATTR_NAN_CONFIG: u16 = 342;
+const NL80211_ATTR_NAN_NEW_CLUSTER: u16 = 343;
+const NL80211_ATTR_NAN_CAPABILITIES: u16 = 344;
+const NL80211_ATTR_NAN_CHANNEL: u16 = 351;
+const NL80211_ATTR_NAN_CHANNEL_ENTRY: u16 = 352;
+const NL80211_ATTR_NAN_TIME_SLOTS: u16 = 353;
+const NL80211_ATTR_NAN_RX_NSS: u16 = 354;
+const NL80211_ATTR_NAN_AVAIL_BLOB: u16 = 355;
+const NL80211_ATTR_NAN_SCHED_DEFERRED: u16 = 356;
+const NL80211_ATTR_NAN_SCHED_UPDATE_SUCCESS: u16 = 357;
+const NL80211_ATTR_NAN_NMI_MAC: u16 = 358;
+const NL80211_ATTR_NAN_ULW: u16 = 359;
+const NL80211_ATTR_NAN_COMMITTED_DW: u16 = 360;
+const NL80211_ATTR_NAN_SEQ_ID: u16 = 361;
+const NL80211_ATTR_NAN_MAX_CHAN_SWITCH_TIME: u16 = 362;
+const NL80211_ATTR_NAN_PEER_MAPS: u16 = 363;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 #[non_exhaustive]
@@ -623,6 +641,27 @@ pub enum Nl80211Attr {
     EmlCapability(u16),
     MldCapaAndOps(u16),
     Bands(Nl80211BandTypes),
+    NanMasterPreference(u8),
+    NanFunction(Vec<Nl80211NanFunctionAttr>),
+    NanMatch(Vec<Nl80211NanMatchAttr>),
+    NanConfig(Vec<Nl80211NanConfigAttr>),
+    NanNewCluster,
+    NanCapabilities(Vec<Nl80211NanCapabilitiesAttr>),
+    /// One repeated nested channel definition. Children are ordinary
+    /// top-level channel-definition attributes plus NAN channel fields.
+    NanChannel(Vec<Nl80211Attr>),
+    NanChannelEntry([u8; 6]),
+    NanTimeSlots([u8; 32]),
+    NanRxNss(u8),
+    NanAvailability(Vec<u8>),
+    NanScheduleDeferred,
+    NanScheduleUpdateSuccess,
+    NanNmiMac([u8; 6]),
+    NanUlw(Vec<u8>),
+    NanCommittedDw(u16),
+    NanSequenceId(u8),
+    NanMaxChannelSwitchTime(u16),
+    NanPeerMaps(Vec<Nl80211NanPeerMap>),
     /// Maximum number of AKM suites allowed for connect command.
     MaxNumAkmSuites(u16),
     /// Maximum number of peers that HW timestamping can be enabled for
@@ -825,6 +864,8 @@ impl Nla for Nl80211Attr {
             // (e.g. cfg80211_get_bss) fails.
             Self::Ssid(s) => s.len(),
             Self::Mac(_) | Self::MacMask(_) => ETH_ALEN,
+            Self::NanChannelEntry(_) | Self::NanNmiMac(_) => ETH_ALEN,
+            Self::NanTimeSlots(_) => 32,
             Self::MacAddrs(s) => {
                 MacAddressNlas::from(s).as_slice().buffer_len()
             }
@@ -837,6 +878,9 @@ impl Nla for Nl80211Attr {
             | Self::MaxMatchSets(_)
             | Self::MaxNumPmkids(_)
             | Self::PmkReauthThreshold(_) => 1,
+            Self::NanMasterPreference(_)
+            | Self::NanRxNss(_)
+            | Self::NanSequenceId(_) => 1,
             Self::TransmitQueueStats(nlas) => nlas.as_slice().buffer_len(),
             Self::StationInfo(nlas) => nlas.as_slice().buffer_len(),
             Self::SurveyInfo(nlas) => nlas.as_slice().buffer_len(),
@@ -884,7 +928,18 @@ impl Nla for Nl80211Attr {
             | Self::MaxNumAkmSuites(_)
             | Self::MaxHwTimestampPeers(_)
             | Self::MeasurementDuration(_) => 2,
+            Self::NanCommittedDw(_) | Self::NanMaxChannelSwitchTime(_) => 2,
             Self::Bands(_) => Nl80211BandTypes::LENGTH,
+            Self::NanFunction(v) => v.as_slice().buffer_len(),
+            Self::NanMatch(v) => v.as_slice().buffer_len(),
+            Self::NanConfig(v) => v.as_slice().buffer_len(),
+            Self::NanCapabilities(v) => v.as_slice().buffer_len(),
+            Self::NanChannel(v) => v.as_slice().buffer_len(),
+            Self::NanPeerMaps(v) => v.as_slice().buffer_len(),
+            Self::NanAvailability(v) | Self::NanUlw(v) => v.len(),
+            Self::NanNewCluster
+            | Self::NanScheduleDeferred
+            | Self::NanScheduleUpdateSuccess => 0,
             Self::Bss(v) => v.as_slice().buffer_len(),
             Self::ScanSsids(v) => {
                 Nla80211ScanSsidNlas::from(v).as_slice().buffer_len()
@@ -1027,6 +1082,31 @@ impl Nla for Nl80211Attr {
             Self::EmlCapability(_) => NL80211_ATTR_EML_CAPABILITY,
             Self::MldCapaAndOps(_) => NL80211_ATTR_MLD_CAPA_AND_OPS,
             Self::Bands(_) => NL80211_ATTR_BANDS,
+            Self::NanMasterPreference(_) => NL80211_ATTR_NAN_MASTER_PREF,
+            Self::NanFunction(_) => NL80211_ATTR_NAN_FUNC | NLA_F_NESTED,
+            Self::NanMatch(_) => NL80211_ATTR_NAN_MATCH | NLA_F_NESTED,
+            Self::NanConfig(_) => NL80211_ATTR_NAN_CONFIG | NLA_F_NESTED,
+            Self::NanNewCluster => NL80211_ATTR_NAN_NEW_CLUSTER,
+            Self::NanCapabilities(_) => {
+                NL80211_ATTR_NAN_CAPABILITIES | NLA_F_NESTED
+            }
+            Self::NanChannel(_) => NL80211_ATTR_NAN_CHANNEL | NLA_F_NESTED,
+            Self::NanChannelEntry(_) => NL80211_ATTR_NAN_CHANNEL_ENTRY,
+            Self::NanTimeSlots(_) => NL80211_ATTR_NAN_TIME_SLOTS,
+            Self::NanRxNss(_) => NL80211_ATTR_NAN_RX_NSS,
+            Self::NanAvailability(_) => NL80211_ATTR_NAN_AVAIL_BLOB,
+            Self::NanScheduleDeferred => NL80211_ATTR_NAN_SCHED_DEFERRED,
+            Self::NanScheduleUpdateSuccess => {
+                NL80211_ATTR_NAN_SCHED_UPDATE_SUCCESS
+            }
+            Self::NanNmiMac(_) => NL80211_ATTR_NAN_NMI_MAC,
+            Self::NanUlw(_) => NL80211_ATTR_NAN_ULW,
+            Self::NanCommittedDw(_) => NL80211_ATTR_NAN_COMMITTED_DW,
+            Self::NanSequenceId(_) => NL80211_ATTR_NAN_SEQ_ID,
+            Self::NanMaxChannelSwitchTime(_) => {
+                NL80211_ATTR_NAN_MAX_CHAN_SWITCH_TIME
+            }
+            Self::NanPeerMaps(_) => NL80211_ATTR_NAN_PEER_MAPS | NLA_F_NESTED,
             Self::MaxNumAkmSuites(_) => NL80211_ATTR_MAX_NUM_AKM_SUITES,
             Self::MaxHwTimestampPeers(_) => NL80211_ATTR_MAX_HW_TIMESTAMP_PEERS,
             Self::Bss(_) => NL80211_ATTR_BSS,
@@ -1129,6 +1209,10 @@ impl Nla for Nl80211Attr {
             Self::RxSignalDbm(d) => write_i32(buffer, *d),
             Self::IfType(d) => write_u32(buffer, (*d).into()),
             Self::Mac(s) | Self::MacMask(s) => buffer.copy_from_slice(s),
+            Self::NanChannelEntry(s) | Self::NanNmiMac(s) => {
+                buffer.copy_from_slice(s)
+            }
+            Self::NanTimeSlots(s) => buffer.copy_from_slice(s),
             Self::MacAddrs(s) => {
                 MacAddressNlas::from(s).as_slice().emit(buffer)
             }
@@ -1166,6 +1250,9 @@ impl Nla for Nl80211Attr {
             | Self::MaxMatchSets(d)
             | Self::MaxNumPmkids(d)
             | Self::PmkReauthThreshold(d) => buffer[0] = *d,
+            Self::NanMasterPreference(d)
+            | Self::NanRxNss(d)
+            | Self::NanSequenceId(d) => buffer[0] = *d,
             Self::CipherSuites(suits) => {
                 // `.swap_bytes()` converts our byte-reversed internal value
                 // (`0x04ac0f00` for CCMP-128) back to the kernel's OUI
@@ -1211,7 +1298,22 @@ impl Nla for Nl80211Attr {
             | Self::MaxNumAkmSuites(d)
             | Self::MaxHwTimestampPeers(d)
             | Self::MeasurementDuration(d) => write_u16(buffer, *d),
+            Self::NanCommittedDw(d) | Self::NanMaxChannelSwitchTime(d) => {
+                write_u16(buffer, *d)
+            }
             Self::Bands(v) => v.emit(buffer),
+            Self::NanFunction(v) => v.as_slice().emit(buffer),
+            Self::NanMatch(v) => v.as_slice().emit(buffer),
+            Self::NanConfig(v) => v.as_slice().emit(buffer),
+            Self::NanCapabilities(v) => v.as_slice().emit(buffer),
+            Self::NanChannel(v) => v.as_slice().emit(buffer),
+            Self::NanPeerMaps(v) => v.as_slice().emit(buffer),
+            Self::NanAvailability(v) | Self::NanUlw(v) => {
+                buffer.copy_from_slice(v)
+            }
+            Self::NanNewCluster
+            | Self::NanScheduleDeferred
+            | Self::NanScheduleUpdateSuccess => (),
             Self::Bss(v) => v.as_slice().emit(buffer),
             Self::ScanSsids(v) => {
                 Nla80211ScanSsidNlas::from(v).as_slice().emit(buffer)
@@ -1826,6 +1928,62 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>> for Nl80211Attr {
             NL80211_ATTR_BANDS => {
                 Self::Bands(Nl80211BandTypes::parse(payload)?)
             }
+            NL80211_ATTR_NAN_MASTER_PREF => Self::NanMasterPreference(
+                parse_u8(payload).context("invalid NL80211_ATTR_NAN_MASTER_PREF")?,
+            ),
+            NL80211_ATTR_NAN_FUNC => Self::NanFunction(
+                crate::nan::parse_nlas(payload, "invalid NL80211_ATTR_NAN_FUNC")?,
+            ),
+            NL80211_ATTR_NAN_MATCH => Self::NanMatch(
+                crate::nan::parse_nlas(payload, "invalid NL80211_ATTR_NAN_MATCH")?,
+            ),
+            NL80211_ATTR_NAN_CONFIG => Self::NanConfig(
+                crate::nan::parse_nlas(payload, "invalid NL80211_ATTR_NAN_CONFIG")?,
+            ),
+            NL80211_ATTR_NAN_NEW_CLUSTER => Self::NanNewCluster,
+            NL80211_ATTR_NAN_CAPABILITIES => Self::NanCapabilities(
+                crate::nan::parse_nlas(payload, "invalid NL80211_ATTR_NAN_CAPABILITIES")?,
+            ),
+            NL80211_ATTR_NAN_CHANNEL => Self::NanChannel(
+                crate::nan::parse_nlas(payload, "invalid NL80211_ATTR_NAN_CHANNEL")?,
+            ),
+            NL80211_ATTR_NAN_CHANNEL_ENTRY => Self::NanChannelEntry(
+                payload.try_into().map_err(|_| format!(
+                    "Invalid NL80211_ATTR_NAN_CHANNEL_ENTRY length {}, expected 6",
+                    payload.len()
+                ))?,
+            ),
+            NL80211_ATTR_NAN_TIME_SLOTS => Self::NanTimeSlots(
+                payload.try_into().map_err(|_| format!(
+                    "Invalid NL80211_ATTR_NAN_TIME_SLOTS length {}, expected 32",
+                    payload.len()
+                ))?,
+            ),
+            NL80211_ATTR_NAN_RX_NSS => Self::NanRxNss(
+                parse_u8(payload).context("invalid NL80211_ATTR_NAN_RX_NSS")?,
+            ),
+            NL80211_ATTR_NAN_AVAIL_BLOB => Self::NanAvailability(payload.to_vec()),
+            NL80211_ATTR_NAN_SCHED_DEFERRED => Self::NanScheduleDeferred,
+            NL80211_ATTR_NAN_SCHED_UPDATE_SUCCESS => Self::NanScheduleUpdateSuccess,
+            NL80211_ATTR_NAN_NMI_MAC => Self::NanNmiMac(
+                payload.try_into().map_err(|_| format!(
+                    "Invalid NL80211_ATTR_NAN_NMI_MAC length {}, expected 6",
+                    payload.len()
+                ))?,
+            ),
+            NL80211_ATTR_NAN_ULW => Self::NanUlw(payload.to_vec()),
+            NL80211_ATTR_NAN_COMMITTED_DW => Self::NanCommittedDw(
+                parse_u16(payload).context("invalid NL80211_ATTR_NAN_COMMITTED_DW")?,
+            ),
+            NL80211_ATTR_NAN_SEQ_ID => Self::NanSequenceId(
+                parse_u8(payload).context("invalid NL80211_ATTR_NAN_SEQ_ID")?,
+            ),
+            NL80211_ATTR_NAN_MAX_CHAN_SWITCH_TIME => Self::NanMaxChannelSwitchTime(
+                parse_u16(payload).context("invalid NL80211_ATTR_NAN_MAX_CHAN_SWITCH_TIME")?,
+            ),
+            NL80211_ATTR_NAN_PEER_MAPS => Self::NanPeerMaps(
+                crate::nan::parse_nlas(payload, "invalid NL80211_ATTR_NAN_PEER_MAPS")?,
+            ),
             NL80211_ATTR_MAX_NUM_AKM_SUITES => {
                 Self::MaxNumAkmSuites(parse_u16(payload).context(format!(
                     "Invalid NL80211_ATTR_MAX_NUM_AKM_SUITES {payload:?}"

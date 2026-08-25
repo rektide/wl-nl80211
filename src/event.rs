@@ -6,7 +6,7 @@ use netlink_packet_core::{NetlinkMessage, NetlinkPayload};
 use crate::event_status::{Ieee80211ReasonCode, Ieee80211StatusCode};
 use crate::{
     Ieee80211AssocRespFrame, Ieee80211AuthFrame, Nl80211Attr, Nl80211Command,
-    Nl80211CqmRssiEvent, Nl80211InterfaceId, Nl80211Message,
+    Nl80211CqmRssiEvent, Nl80211InterfaceId, Nl80211Message, Nl80211NanEvent,
     Nl80211WowlanTriggersSupport, Nl80211WowlanWakeup,
 };
 
@@ -91,6 +91,8 @@ pub enum Nl80211Event {
     /// the kernel included it) and `events` the `NL80211_ATTR_CQM`
     /// sub-attributes (threshold crossing direction, RSSI level, ...).
     CqmRssi(Nl80211CqmRssiEvent),
+    /// NAN owner-unicast or multicast event with the complete source message.
+    Nan(Nl80211NanEvent),
     /// Any other command: carries the unmodelled [`Nl80211Command`].
     Unknown { cmd: Nl80211Command },
     /// Any other command, preserving the complete unmodeled message.
@@ -173,6 +175,20 @@ impl Nl80211Event {
                             Nl80211Command::NotifyCqm => {
                                 Some(parse_cqm(&nl_msg))
                             }
+                            Nl80211Command::NanNextDwNotification
+                            | Nl80211Command::NanClusterJoined
+                            | Nl80211Command::NanSchedUpdateDone
+                            | Nl80211Command::NanUlwUpdate
+                            | Nl80211Command::NanChannelEvac
+                            | Nl80211Command::NanMatch
+                            | Nl80211Command::DelNanFunction => Some(
+                                match Nl80211NanEvent::from_message(nl_msg) {
+                                    Ok(event) => Nl80211Event::Nan(event),
+                                    Err(message) => {
+                                        Nl80211Event::Unmodeled(message)
+                                    }
+                                },
+                            ),
                             // The kernel also uses SET_WOWLAN as a wakeup
                             // notification; without the wakeup attribute
                             // (e.g. echoing our own trigger config) it

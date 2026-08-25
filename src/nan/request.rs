@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: MIT
+
+use std::num::NonZeroU8;
+
+use futures::TryStream;
+use netlink_packet_core::{NLM_F_ACK, NLM_F_REQUEST};
+use netlink_packet_generic::GenlMessage;
+
+use crate::{
+    nl80211_execute, Nl80211Attr, Nl80211BandTypes, Nl80211Command,
+    Nl80211Error, Nl80211Handle, Nl80211Message,
+};
+
+use super::{Nl80211NanConfigAttr, Nl80211NanFunctionAttr};
+
+/// Attributes for `NL80211_CMD_START_NAN`.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Nl80211NanStart {
+    pub wdev: u64,
+    pub master_preference: NonZeroU8,
+    pub bands: Option<Nl80211BandTypes>,
+    pub config: Option<Vec<Nl80211NanConfigAttr>>,
+    pub extra_attributes: Vec<Nl80211Attr>,
+}
+
+impl Nl80211NanStart {
+    pub fn new(wdev: u64, master_preference: NonZeroU8) -> Self {
+        Self {
+            wdev,
+            master_preference,
+            bands: None,
+            config: None,
+            extra_attributes: Vec::new(),
+        }
+    }
+    pub fn bands(mut self, bands: Nl80211BandTypes) -> Self {
+        self.bands = Some(bands);
+        self
+    }
+    pub fn config(mut self, config: Vec<Nl80211NanConfigAttr>) -> Self {
+        self.config = Some(config);
+        self
+    }
+    pub fn raw_attribute(mut self, attribute: Nl80211Attr) -> Self {
+        self.extra_attributes.push(attribute);
+        self
+    }
+    pub fn attributes(self) -> Vec<Nl80211Attr> {
+        let mut attrs = vec![
+            Nl80211Attr::Wdev(self.wdev),
+            Nl80211Attr::NanMasterPreference(self.master_preference.get()),
+        ];
+        if let Some(v) = self.bands {
+            attrs.push(Nl80211Attr::Bands(v));
+        }
+        if let Some(v) = self.config {
+            attrs.push(Nl80211Attr::NanConfig(v));
+        }
+        attrs.extend(self.extra_attributes);
+        attrs
+    }
+}
+
+/// Structurally valid `CHANGE_NAN_CONFIG` attributes. Construction always
+/// supplies at least one of master preference or bands, as required by UAPI.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Nl80211NanChangeConfig {
+    wdev: u64,
+    master_preference: Option<NonZeroU8>,
+    bands: Option<Nl80211BandTypes>,
+    config: Option<Vec<Nl80211NanConfigAttr>>,
+    extra_attributes: Vec<Nl80211Attr>,
+}
+impl Nl80211NanChangeConfig {
+    pub fn master_preference(wdev: u64, value: NonZeroU8) -> Self {
+        Self {
+            wdev,
+            master_preference: Some(value),
+            bands: None,
+            config: None,
+            extra_attributes: Vec::new(),
+        }
+    }
+    pub fn bands(wdev: u64, value: Nl80211BandTypes) -> Self {
+        Self {
+            wdev,
+            master_preference: None,
+            bands: Some(value),
+            config: None,
+            extra_attributes: Vec::new(),
+        }
+    }
+    pub fn with_master_preference(mut self, value: NonZeroU8) -> Self {
+        self.master_preference = Some(value);
+        self
+    }
+    pub fn with_bands(mut self, value: Nl80211BandTypes) -> Self {
+        self.bands = Some(value);
+        self
+    }
+    pub fn config(mut self, value: Vec<Nl80211NanConfigAttr>) -> Self {
+        self.config = Some(value);
+        self
+    }
+    pub fn raw_attribute(mut self, value: Nl80211Attr) -> Self {
+        self.extra_attributes.push(value);
+        self
+    }
+    pub fn attributes(self) -> Vec<Nl80211Attr> {
+        let mut attrs = vec![Nl80211Attr::Wdev(self.wdev)];
+        if let Some(v) = self.master_preference {
+            attrs.push(Nl80211Attr::NanMasterPreference(v.get()));
+        }
+        if let Some(v) = self.bands {
+            attrs.push(Nl80211Attr::Bands(v));
+        }
+        if let Some(v) = self.config {
+            attrs.push(Nl80211Attr::NanConfig(v));
+        }
+        attrs.extend(self.extra_attributes);
+        attrs
+    }
+}
+
+/// Legacy offloaded discovery-engine function request.
+///
+/// Do not use this on devices advertising `UserspaceDe`; such drivers expect
+/// userspace frame exchange and normally return `EOPNOTSUPP` here.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Nl80211NanAddFunction {
+    pub wdev: u64,
+    pub function: Vec<Nl80211NanFunctionAttr>,
+    pub extra_attributes: Vec<Nl80211Attr>,
+}
+impl Nl80211NanAddFunction {
+    pub fn new(wdev: u64, function: Vec<Nl80211NanFunctionAttr>) -> Self {
+        Self {
+            wdev,
+            function,
+            extra_attributes: Vec::new(),
+        }
+    }
+    pub fn raw_attribute(mut self, value: Nl80211Attr) -> Self {
+        self.extra_attributes.push(value);
+        self
+    }
+    pub fn attributes(self) -> Vec<Nl80211Attr> {
+        let mut attrs = vec![
+            Nl80211Attr::Wdev(self.wdev),
+            Nl80211Attr::NanFunction(self.function),
+        ];
+        attrs.extend(self.extra_attributes);
+        attrs
+    }
+}
+
+/// Executable NAN netlink request. `message()` provides a raw message escape
+/// hatch and makes command/attribute inspection possible before execution.
+#[derive(Debug)]
+pub struct Nl80211NanRequest {
+    handle: Nl80211Handle,
+    message: Nl80211Message,
+}
+impl Nl80211NanRequest {
+    pub(crate) fn new(
+        handle: Nl80211Handle,
+        cmd: Nl80211Command,
+        attributes: Vec<Nl80211Attr>,
+    ) -> Self {
+        Self {
+            handle,
+            message: Nl80211Message { cmd, attributes },
+        }
+    }
+    pub fn message(&self) -> &Nl80211Message {
+        &self.message
+    }
+    pub fn into_message(self) -> Nl80211Message {
+        self.message
+    }
+    pub async fn execute(
+        self,
+    ) -> impl TryStream<Ok = GenlMessage<Nl80211Message>, Error = Nl80211Error>
+    {
+        let Self {
+            mut handle,
+            message,
+        } = self;
+        nl80211_execute(&mut handle, message, NLM_F_REQUEST | NLM_F_ACK).await
+    }
+}

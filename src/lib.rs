@@ -23,6 +23,7 @@ mod mac;
 mod macros;
 mod message;
 mod mlo;
+pub mod nan;
 mod rekey;
 mod rekey_request;
 mod scan;
@@ -106,6 +107,17 @@ pub use self::key::{Nl80211KeyAttr, Nl80211KeyDefaultType, Nl80211KeyType};
 pub use self::key_request::{Nl80211Key, Nl80211KeyRequest};
 pub use self::message::Nl80211Message;
 pub use self::mlo::Nl80211MloLink;
+pub use self::nan::{
+    Nl80211NanAddFunction, Nl80211NanBandConfig, Nl80211NanBandConfigAttr,
+    Nl80211NanCapabilitiesAttr, Nl80211NanChangeConfig, Nl80211NanChannel,
+    Nl80211NanConfigAttr, Nl80211NanEvent, Nl80211NanFunctionAttr,
+    Nl80211NanFunctionTerminationReason, Nl80211NanFunctionType,
+    Nl80211NanHandle, Nl80211NanIndexedBytes, Nl80211NanIndexedMac,
+    Nl80211NanLocalSchedule, Nl80211NanMatchAttr, Nl80211NanPeerMap,
+    Nl80211NanPeerMapAttr, Nl80211NanPeerSchedule,
+    Nl80211NanPhyCapabilitiesAttr, Nl80211NanPublishType, Nl80211NanRequest,
+    Nl80211NanSrfAttr, Nl80211NanStart, NAN_SCHED_NOT_AVAILABLE,
+};
 pub use self::rekey::Nl80211RekeyData;
 pub use self::rekey_request::{
     Nl80211RekeyOffload, Nl80211RekeyOffloadRequest,

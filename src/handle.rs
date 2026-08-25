@@ -8,7 +8,7 @@ use netlink_packet_generic::GenlMessage;
 
 use crate::{
     try_nl80211, Nl80211ConnectionHandle, Nl80211Error, Nl80211InterfaceHandle,
-    Nl80211Message, Nl80211ScanHandle, Nl80211StationHandle,
+    Nl80211Message, Nl80211NanHandle, Nl80211ScanHandle, Nl80211StationHandle,
     Nl80211SurveyHandle, Nl80211WiphyHandle,
 };
 
@@ -50,6 +50,11 @@ impl Nl80211Handle {
     // equivalent to `iw DEVICE survey dump` command
     pub fn survey(&self) -> Nl80211SurveyHandle {
         Nl80211SurveyHandle::new(self.clone())
+    }
+
+    /// NAN lifecycle, discovery-function, and schedule operations.
+    pub fn nan(&self) -> Nl80211NanHandle {
+        Nl80211NanHandle::new(self.clone())
     }
 
     pub async fn request(

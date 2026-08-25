@@ -666,15 +666,14 @@ fn test_captured_frame_tx_status_event() {
 
 #[test]
 fn test_unmodeled_event_preserves_complete_message() {
-    // NAN_NEXT_DW_NOTIFICATION with WIPHY and IFINDEX attributes. The command
-    // is known, but no semantic event model exists yet.
+    // NAN_NEXT_DW_NOTIFICATION with WIPHY and IFINDEX attributes.
     let raw = vec![
         0x24, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x9e, 0x01, 0x00, 0x00, 0x08, 0x00, 0x01, 0x00,
         0x12, 0x00, 0x00, 0x00, 0x08, 0x00, 0x03, 0x00, 0xd3, 0x01, 0x00, 0x00,
     ];
     match parse_event(&raw).expect("parse event") {
-        Nl80211Event::Unmodeled(message) => {
+        Nl80211Event::Nan(crate::Nl80211NanEvent::NextDw(message)) => {
             assert_eq!(Nl80211Command::NanNextDwNotification, message.cmd);
             assert_eq!(
                 vec![Nl80211Attr::Wiphy(18), Nl80211Attr::IfIndex(467)],
