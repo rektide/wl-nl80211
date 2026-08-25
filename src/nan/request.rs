@@ -164,6 +164,50 @@ impl Nl80211NanAddFunction {
     }
 }
 
+/// Identity assigned by the kernel to a legacy offloaded-DE NAN function.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct Nl80211NanAddFunctionResponse {
+    pub cookie: u64,
+    pub instance_id: u8,
+}
+
+impl Nl80211NanAddFunctionResponse {
+    pub fn from_message(
+        message: &Nl80211Message,
+    ) -> Result<Self, &'static str> {
+        if message.cmd != Nl80211Command::AddNanFunction {
+            return Err("message is not an add-NAN-function response");
+        }
+        let cookie = message
+            .attributes
+            .iter()
+            .find_map(|attr| match attr {
+                Nl80211Attr::Cookie(value) => Some(*value),
+                _ => None,
+            })
+            .ok_or("add-NAN-function response is missing its cookie")?;
+        let instance_id = message
+            .attributes
+            .iter()
+            .find_map(|attr| match attr {
+                Nl80211Attr::NanFunction(function) => {
+                    function.iter().find_map(|attr| match attr {
+                        Nl80211NanFunctionAttr::InstanceId(value) => {
+                            Some(*value)
+                        }
+                        _ => None,
+                    })
+                }
+                _ => None,
+            })
+            .ok_or("add-NAN-function response is missing its instance ID")?;
+        Ok(Self {
+            cookie,
+            instance_id,
+        })
+    }
+}
+
 /// Executable NAN netlink request. `message()` provides a raw message escape
 /// hatch and makes command/attribute inspection possible before execution.
 #[derive(Debug)]

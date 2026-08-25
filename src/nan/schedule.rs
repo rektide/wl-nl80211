@@ -208,11 +208,7 @@ impl Nl80211NanLocalSchedule {
         availability: Vec<u8>,
         deferred: bool,
     ) -> Result<Self, &'static str> {
-        if availability.is_empty() {
-            return Err(
-                "a non-empty local schedule requires an availability blob",
-            );
-        }
+        validate_availability(&availability)?;
         if time_slots
             .iter()
             .all(|slot| *slot == NAN_SCHED_NOT_AVAILABLE)
@@ -282,9 +278,10 @@ impl Nl80211NanPeerSchedule {
             full_schedule: None,
         }
     }
-    pub fn ulw(mut self, value: Vec<u8>) -> Self {
+    pub fn ulw(mut self, value: Vec<u8>) -> Result<Self, &'static str> {
+        validate_ulw(&value)?;
         self.ulw = Some(value);
-        self
+        Ok(self)
     }
     pub fn max_channel_switch_time(mut self, value: u16) -> Self {
         self.max_channel_switch_time = Some(value);
@@ -378,4 +375,33 @@ fn validate_slots(
     } else {
         Ok(())
     }
+}
+
+fn validate_availability(value: &[u8]) -> Result<(), &'static str> {
+    if value.len() < 3 || value[0] != 0x12 {
+        return Err("NAN Availability must contain an attribute 0x12 header");
+    }
+    let payload_len = usize::from(u16::from_le_bytes([value[1], value[2]]));
+    if payload_len != value.len() - 3 {
+        return Err("NAN Availability length does not match its payload");
+    }
+    Ok(())
+}
+
+fn validate_ulw(value: &[u8]) -> Result<(), &'static str> {
+    let mut remaining = value;
+    while !remaining.is_empty() {
+        if remaining.len() < 3 || remaining[0] != 0x17 {
+            return Err("NAN ULW must contain complete attribute 0x17 headers");
+        }
+        let payload_len =
+            usize::from(u16::from_le_bytes([remaining[1], remaining[2]]));
+        if !matches!(payload_len, 16 | 18 | 21 | 23)
+            || remaining.len() < payload_len + 3
+        {
+            return Err("NAN ULW has an invalid attribute length");
+        }
+        remaining = &remaining[payload_len + 3..];
+    }
+    Ok(())
 }

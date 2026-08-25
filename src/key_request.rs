@@ -355,22 +355,6 @@ impl Nl80211KeyRequestBuilder {
             attributes: self.build(),
         }
     }
-
-    /// Build a SET_KEY message without sending it.
-    pub fn build_set_message(self) -> Nl80211Message {
-        Nl80211Message {
-            cmd: Nl80211Command::SetKey,
-            attributes: self.build(),
-        }
-    }
-
-    /// Build a DEL_KEY message without sending it.
-    pub fn build_delete_message(self) -> Nl80211Message {
-        Nl80211Message {
-            cmd: Nl80211Command::DelKey,
-            attributes: self.build(),
-        }
-    }
 }
 
 /// Sends a `NL80211_CMD_NEW_KEY` request.

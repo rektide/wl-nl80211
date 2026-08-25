@@ -71,6 +71,62 @@ pub struct Nl80211FrameRequest {
     attributes: Vec<Nl80211Attr>,
 }
 
+/// Attributes for cancelling an outstanding management-frame wait.
+#[derive(Debug)]
+pub struct Nl80211FrameWaitCancel;
+
+impl Nl80211FrameWaitCancel {
+    pub fn new(if_index: u32, cookie: u64) -> Nl80211AttrsBuilder<Self> {
+        Self::for_interface(Nl80211InterfaceId::IfIndex(if_index), cookie)
+    }
+
+    pub fn new_wdev(wdev: u64, cookie: u64) -> Nl80211AttrsBuilder<Self> {
+        Self::for_interface(Nl80211InterfaceId::Wdev(wdev), cookie)
+    }
+
+    pub fn for_interface(
+        interface: Nl80211InterfaceId,
+        cookie: u64,
+    ) -> Nl80211AttrsBuilder<Self> {
+        Nl80211AttrsBuilder::<Self>::new()
+            .interface_id(interface)
+            .replace(Nl80211Attr::Cookie(cookie))
+    }
+}
+
+pub struct Nl80211FrameWaitCancelRequest {
+    handle: Nl80211Handle,
+    attributes: Vec<Nl80211Attr>,
+}
+
+impl Nl80211FrameWaitCancelRequest {
+    pub(crate) fn new(
+        handle: Nl80211Handle,
+        attributes: Vec<Nl80211Attr>,
+    ) -> Self {
+        Self { handle, attributes }
+    }
+
+    pub async fn execute(
+        self,
+    ) -> impl TryStream<Ok = GenlMessage<Nl80211Message>, Error = Nl80211Error>
+    {
+        let Self {
+            mut handle,
+            attributes,
+        } = self;
+        nl80211_execute(
+            &mut handle,
+            Nl80211Message {
+                cmd: Nl80211Command::FrameWaitCancel,
+                attributes,
+            },
+            NLM_F_REQUEST | NLM_F_ACK,
+        )
+        .await
+    }
+}
+
 impl Nl80211FrameRequest {
     pub(crate) fn new(
         handle: Nl80211Handle,

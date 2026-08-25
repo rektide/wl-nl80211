@@ -282,7 +282,7 @@ fn checked_request_payloads_enforce_schedule_structure() {
     let local = Nl80211NanLocalSchedule::new(
         [0; 32],
         vec![channel.clone()],
-        vec![1],
+        vec![0x12, 0, 0],
         true,
     )
     .unwrap();
@@ -302,7 +302,7 @@ fn checked_request_payloads_enforce_schedule_structure() {
     assert!(Nl80211NanLocalSchedule::new(
         [NAN_SCHED_NOT_AVAILABLE; 32],
         vec![channel.clone()],
-        vec![1],
+        vec![0x12, 0, 0],
         false,
     )
     .is_err());
@@ -346,8 +346,14 @@ fn checked_request_payloads_enforce_schedule_structure() {
             vec![map.clone(), map.clone(), map.clone()]
         )
         .is_err());
+    assert!(Nl80211NanPeerSchedule::new([2; 6], 3)
+        .ulw(vec![0x17, 16, 0])
+        .is_err());
+    let mut ulw = vec![0x17, 16, 0];
+    ulw.extend([0; 16]);
     let peer = Nl80211NanPeerSchedule::new([2; 6], 3)
-        .ulw(vec![4])
+        .ulw(ulw)
+        .unwrap()
         .full_schedule(1, vec![channel], vec![map])
         .unwrap();
     let attrs = peer.attributes();
@@ -368,6 +374,23 @@ fn checked_request_payloads_enforce_schedule_structure() {
         .attributes()
         .contains(&Nl80211Attr::Bands(Nl80211BandTypes::empty())));
     assert!(Nl80211NanLocalSchedule::clear().is_clear());
+
+    assert_eq!(
+        Nl80211NanAddFunctionResponse {
+            cookie: 44,
+            instance_id: 3,
+        },
+        Nl80211NanAddFunctionResponse::from_message(&Nl80211Message {
+            cmd: Nl80211Command::AddNanFunction,
+            attributes: vec![
+                Nl80211Attr::Cookie(44),
+                Nl80211Attr::NanFunction(vec![
+                    Nl80211NanFunctionAttr::InstanceId(3),
+                ]),
+            ],
+        })
+        .unwrap()
+    );
 }
 
 #[test]

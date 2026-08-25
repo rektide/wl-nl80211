@@ -65,12 +65,9 @@ fn station_attributes(
     result
 }
 
-fn nan_station_flags(wme: bool) -> Nl80211Attr {
-    let mut flags =
+fn nan_station_flags() -> Nl80211Attr {
+    let flags =
         Nl80211StationFlags::Authenticated | Nl80211StationFlags::Associated;
-    if wme {
-        flags |= Nl80211StationFlags::Wme;
-    }
     Nl80211Attr::StationFlags2(Nl80211StationFlagUpdate {
         mask: flags,
         set: flags,
@@ -126,7 +123,7 @@ impl Nl80211NanNmiStation {
     }
 
     pub fn build(self) -> Vec<Nl80211Attr> {
-        let mut attributes = vec![nan_station_flags(true)];
+        let mut attributes = vec![nan_station_flags()];
         if let Some(capability) = self.ht {
             attributes.push(Nl80211Attr::HtCapability(capability));
         }
@@ -166,10 +163,7 @@ impl Nl80211NanNdiStation {
         station_attributes(
             Nl80211InterfaceId::IfIndex(self.if_index),
             self.peer,
-            vec![
-                nan_station_flags(false),
-                Nl80211Attr::NanNmiMac(self.nmi_mac),
-            ],
+            vec![nan_station_flags(), Nl80211Attr::NanNmiMac(self.nmi_mac)],
         )
     }
 }

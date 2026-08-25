@@ -159,11 +159,23 @@ impl Nl80211Event {
                                     })
                                     .or(Some(Nl80211Event::Unmodeled(nl_msg)))
                             }
-                            Nl80211Command::Frame => parse_frame_event(&nl_msg)
-                                .map(Nl80211Event::FrameDetailed),
+                            Nl80211Command::Frame => {
+                                Some(match parse_frame_event(&nl_msg) {
+                                    Some(event) => {
+                                        Nl80211Event::FrameDetailed(event)
+                                    }
+                                    None => Nl80211Event::Unmodeled(nl_msg),
+                                })
+                            }
                             Nl80211Command::FrameTxStatus => {
-                                parse_frame_event(&nl_msg)
-                                    .map(Nl80211Event::FrameTxStatusDetailed)
+                                Some(match parse_frame_event(&nl_msg) {
+                                    Some(event) => {
+                                        Nl80211Event::FrameTxStatusDetailed(
+                                            event,
+                                        )
+                                    }
+                                    None => Nl80211Event::Unmodeled(nl_msg),
+                                })
                             }
                             Nl80211Command::PortAuthorized => {
                                 Some(Nl80211Event::PortAuthorized)

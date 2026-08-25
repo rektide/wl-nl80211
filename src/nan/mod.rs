@@ -37,8 +37,8 @@ pub use self::function::{
 };
 pub use self::handle::Nl80211NanHandle;
 pub use self::request::{
-    Nl80211NanAddFunction, Nl80211NanChangeConfig, Nl80211NanRequest,
-    Nl80211NanStart,
+    Nl80211NanAddFunction, Nl80211NanAddFunctionResponse,
+    Nl80211NanChangeConfig, Nl80211NanRequest, Nl80211NanStart,
 };
 pub use self::schedule::{
     Nl80211NanChannel, Nl80211NanLocalSchedule, Nl80211NanPeerMap,

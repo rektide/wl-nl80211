@@ -4,9 +4,9 @@ use netlink_packet_core::{Emitable, NlaBuffer, Parseable};
 
 use crate::{
     Nl80211Attr, Nl80211BandIftypeData, Nl80211Command, Nl80211Frame,
-    Nl80211IfMode, Nl80211IfType, Nl80211IfaceCombLimitAttribute,
-    Nl80211Interface, Nl80211InterfaceId, Nl80211InterfaceType,
-    Nl80211RegisterFrame,
+    Nl80211FrameWaitCancel, Nl80211IfMode, Nl80211IfType,
+    Nl80211IfaceCombLimitAttribute, Nl80211Interface, Nl80211InterfaceId,
+    Nl80211InterfaceType, Nl80211RegisterFrame,
 };
 
 #[test]
@@ -138,6 +138,10 @@ fn wdev_constructors_and_frame_options_emit_expected_attributes() {
     assert_eq!(
         Nl80211Interface::new_wdev(13).build(),
         vec![Nl80211Attr::Wdev(13)]
+    );
+    assert_eq!(
+        Nl80211FrameWaitCancel::new_wdev(14, 15).build(),
+        vec![Nl80211Attr::Cookie(15), Nl80211Attr::Wdev(14)]
     );
 }
 

@@ -69,6 +69,13 @@ fn checked_nan_station_roles_enforce_wire_shapes() {
     assert!(!nmi
         .iter()
         .any(|attr| matches!(attr, Nl80211Attr::NanNmiMac(_))));
+    assert!(nmi.iter().any(|attr| matches!(
+        attr,
+        Nl80211Attr::StationFlags2(flags)
+            if flags.set.contains(Nl80211StationFlags::Authenticated)
+                && flags.set.contains(Nl80211StationFlags::Associated)
+                && !flags.mask.contains(Nl80211StationFlags::Wme)
+    )));
 
     let ndi =
         Nl80211NanNdiStation::new(9, [1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1])
@@ -82,6 +89,11 @@ fn checked_nan_station_roles_enforce_wire_shapes() {
         Nl80211Attr::HtCapability(_)
             | Nl80211Attr::VhtCap(_)
             | Nl80211Attr::HeCapability(_)
+    )));
+    assert!(ndi.iter().any(|attr| matches!(
+        attr,
+        Nl80211Attr::StationFlags2(flags)
+            if !flags.mask.contains(Nl80211StationFlags::Wme)
     )));
 }
 
