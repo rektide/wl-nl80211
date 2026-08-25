@@ -5,8 +5,7 @@ use netlink_packet_core::{NLM_F_ACK, NLM_F_REQUEST};
 use netlink_packet_generic::GenlMessage;
 
 use crate::{
-    nl80211_execute, Ieee80211ElementHtCap, Ieee80211VhtCapability,
-    Nl80211Attr, Nl80211Command, Nl80211Error, Nl80211Handle,
+    nl80211_execute, Nl80211Attr, Nl80211Command, Nl80211Error, Nl80211Handle,
     Nl80211InterfaceId, Nl80211Message, Nl80211StationFlagUpdate,
     Nl80211StationFlags,
 };
@@ -76,67 +75,28 @@ fn nan_station_flags() -> Nl80211Attr {
 
 /// Checked attributes for a peer station attached to a NAN management
 /// interface (NMI).
+///
+/// Current cfg80211 rejects a userspace WME flag for NAN, then cannot accept HE
+/// or apply HT/VHT capabilities without WME. The checked shape therefore emits
+/// only the station state accepted by current kernels. The typed capability
+/// attributes remain available through the generic station request API for a
+/// kernel that resolves that UAPI inconsistency.
 #[derive(Debug)]
 pub struct Nl80211NanNmiStation {
     wdev: u64,
     peer: [u8; 6],
-    ht: Option<Ieee80211ElementHtCap>,
-    vht: Option<Ieee80211VhtCapability>,
-    he: Option<Vec<u8>>,
 }
 
 impl Nl80211NanNmiStation {
     pub fn new(wdev: u64, peer: [u8; 6]) -> Self {
-        Self {
-            wdev,
-            peer,
-            ht: None,
-            vht: None,
-            he: None,
-        }
-    }
-
-    pub fn ht_capability(mut self, capability: Ieee80211ElementHtCap) -> Self {
-        self.ht = Some(capability);
-        self
-    }
-
-    pub fn vht_capability(
-        mut self,
-        capability: Ieee80211VhtCapability,
-    ) -> Self {
-        self.vht = Some(capability);
-        self
-    }
-
-    /// Set the 16..=54 byte HE capability body expected by
-    /// `NL80211_ATTR_HE_CAPABILITY` (without an element ID or length).
-    pub fn he_capability(
-        mut self,
-        capability: Vec<u8>,
-    ) -> Result<Self, &'static str> {
-        if !(16..=54).contains(&capability.len()) {
-            return Err("HE station capability must be 16..=54 bytes");
-        }
-        self.he = Some(capability);
-        Ok(self)
+        Self { wdev, peer }
     }
 
     pub fn build(self) -> Vec<Nl80211Attr> {
-        let mut attributes = vec![nan_station_flags()];
-        if let Some(capability) = self.ht {
-            attributes.push(Nl80211Attr::HtCapability(capability));
-        }
-        if let Some(capability) = self.vht {
-            attributes.push(Nl80211Attr::VhtCap(capability));
-        }
-        if let Some(capability) = self.he {
-            attributes.push(Nl80211Attr::HeCapability(capability));
-        }
         station_attributes(
             Nl80211InterfaceId::Wdev(self.wdev),
             self.peer,
-            attributes,
+            vec![nan_station_flags()],
         )
     }
 }

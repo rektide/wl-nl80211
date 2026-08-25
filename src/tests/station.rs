@@ -3,9 +3,9 @@
 use netlink_packet_core::{Emitable, NlaBuffer, Parseable};
 
 use crate::{
-    station_message, Ieee80211ElementHtCap, Ieee80211VhtCapability,
-    Nl80211Attr, Nl80211Command, Nl80211InterfaceId, Nl80211NanNdiStation,
-    Nl80211NanNmiStation, Nl80211StationFlagUpdate, Nl80211StationFlags,
+    station_message, Ieee80211ElementHtCap, Nl80211Attr, Nl80211Command,
+    Nl80211InterfaceId, Nl80211NanNdiStation, Nl80211NanNmiStation,
+    Nl80211StationFlagUpdate, Nl80211StationFlags,
 };
 
 fn emit(attr: Nl80211Attr) -> Vec<u8> {
@@ -50,22 +50,14 @@ fn station_attrs_parse_and_emit_exact_widths() {
 
 #[test]
 fn checked_nan_station_roles_enforce_wire_shapes() {
-    let nmi = Nl80211NanNmiStation::new(0x1122, [1, 2, 3, 4, 5, 6])
-        .ht_capability(Ieee80211ElementHtCap::parse(&[0; 26]).unwrap())
-        .vht_capability(Ieee80211VhtCapability::parse(&[0; 12]).unwrap())
-        .he_capability(vec![0; 16])
-        .unwrap()
-        .build();
+    let nmi = Nl80211NanNmiStation::new(0x1122, [1, 2, 3, 4, 5, 6]).build();
     assert_eq!(Nl80211Attr::Wdev(0x1122), nmi[0]);
-    assert!(nmi
-        .iter()
-        .any(|attr| matches!(attr, Nl80211Attr::HtCapability(_))));
-    assert!(nmi
-        .iter()
-        .any(|attr| matches!(attr, Nl80211Attr::VhtCap(_))));
-    assert!(nmi
-        .iter()
-        .any(|attr| matches!(attr, Nl80211Attr::HeCapability(_))));
+    assert!(!nmi.iter().any(|attr| matches!(
+        attr,
+        Nl80211Attr::HtCapability(_)
+            | Nl80211Attr::VhtCap(_)
+            | Nl80211Attr::HeCapability(_)
+    )));
     assert!(!nmi
         .iter()
         .any(|attr| matches!(attr, Nl80211Attr::NanNmiMac(_))));
