@@ -18,7 +18,7 @@ use netlink_packet_core::NetlinkMessage;
 
 use crate::{
     Ieee80211ReasonCode, Ieee80211StatusCode, Nl80211Attr, Nl80211Command,
-    Nl80211Event, Nl80211InterfaceId, Nl80211WowlanWakeup,
+    Nl80211Event, Nl80211InterfaceId, Nl80211Message, Nl80211WowlanWakeup,
 };
 
 // Ieee80211StatusCode: known IEEE 802.11 status codes map to named variants,
@@ -377,18 +377,19 @@ fn test_captured_disassociated_event() {
 // A CMD_DEAUTHENTICATE event without the management frame (and thus no
 // reason code to extract) stays an unmodelled event.
 #[test]
-fn test_deauthenticated_without_frame_is_unknown() {
+fn test_deauthenticated_without_frame_is_unmodeled() {
     let raw = vec![
         0x24, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x27, 0x01, 0x00, 0x00, 0x08, 0x00, 0x01, 0x00,
         0xe2, 0x00, 0x00, 0x00, 0x08, 0x00, 0x03, 0x00, 0x0a, 0x03, 0x00, 0x00,
     ];
-    assert_eq!(
-        Nl80211Event::Unknown {
+    assert!(matches!(
+        parse_event(&raw).expect("parse event"),
+        Nl80211Event::Unmodeled(Nl80211Message {
             cmd: Nl80211Command::Deauthenticate,
-        },
-        parse_event(&raw).expect("parse event")
-    );
+            ..
+        })
+    ));
 }
 
 // NL80211_CMD_SET_WOWLAN (74) wake notification in the shape emitted by
@@ -456,18 +457,19 @@ fn test_set_wowlan_wakeup_pattern_reason_event() {
 // A CMD_SET_WOWLAN event without the triggers attribute (e.g. echoing
 // our own trigger config) stays an unmodelled event.
 #[test]
-fn test_set_wowlan_without_triggers_is_unknown() {
+fn test_set_wowlan_without_triggers_is_unmodeled() {
     let raw = vec![
         0x24, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x4a, 0x01, 0x00, 0x00, 0x08, 0x00, 0x01, 0x00,
         0x12, 0x00, 0x00, 0x00, 0x08, 0x00, 0x03, 0x00, 0xd3, 0x01, 0x00, 0x00,
     ];
-    assert_eq!(
-        Nl80211Event::Unknown {
+    assert!(matches!(
+        parse_event(&raw).expect("parse event"),
+        Nl80211Event::Unmodeled(Nl80211Message {
             cmd: Nl80211Command::SetWowlan,
-        },
-        parse_event(&raw).expect("parse event")
-    );
+            ..
+        })
+    ));
 }
 
 // NL80211_CMD_FRAME event: a probe request received by hostapd while the
@@ -673,7 +675,7 @@ fn test_unmodeled_event_preserves_complete_message() {
         0x12, 0x00, 0x00, 0x00, 0x08, 0x00, 0x03, 0x00, 0xd3, 0x01, 0x00, 0x00,
     ];
     match parse_event(&raw).expect("parse event") {
-        Nl80211Event::Nan(crate::Nl80211NanEvent::NextDw(message)) => {
+        Nl80211Event::Unmodeled(message) => {
             assert_eq!(Nl80211Command::NanNextDwNotification, message.cmd);
             assert_eq!(
                 vec![Nl80211Attr::Wiphy(18), Nl80211Attr::IfIndex(467)],

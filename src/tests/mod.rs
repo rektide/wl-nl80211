@@ -8,6 +8,7 @@ mod disconnect;
 mod event;
 mod key;
 mod nan;
+mod nan_capability;
 mod nan_config;
 mod nan_foundation;
 mod register_frame;

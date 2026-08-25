@@ -144,6 +144,16 @@ impl Nl80211NanAddFunction {
         self.extra_attributes.push(value);
         self
     }
+    pub fn service_response_filter(
+        mut self,
+        filter: super::Nl80211NanServiceResponseFilter,
+    ) -> Self {
+        self.function
+            .push(Nl80211NanFunctionAttr::ServiceResponseFilter(
+                filter.into_attributes(),
+            ));
+        self
+    }
     pub fn attributes(self) -> Vec<Nl80211Attr> {
         let mut attrs = vec![
             Nl80211Attr::Wdev(self.wdev),

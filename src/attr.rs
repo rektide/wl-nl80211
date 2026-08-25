@@ -1083,8 +1083,8 @@ impl Nla for Nl80211Attr {
             Self::MldCapaAndOps(_) => NL80211_ATTR_MLD_CAPA_AND_OPS,
             Self::Bands(_) => NL80211_ATTR_BANDS,
             Self::NanMasterPreference(_) => NL80211_ATTR_NAN_MASTER_PREF,
-            Self::NanFunction(_) => NL80211_ATTR_NAN_FUNC | NLA_F_NESTED,
-            Self::NanMatch(_) => NL80211_ATTR_NAN_MATCH | NLA_F_NESTED,
+            Self::NanFunction(_) => NL80211_ATTR_NAN_FUNC,
+            Self::NanMatch(_) => NL80211_ATTR_NAN_MATCH,
             Self::NanConfig(_) => NL80211_ATTR_NAN_CONFIG | NLA_F_NESTED,
             Self::NanNewCluster => NL80211_ATTR_NAN_NEW_CLUSTER,
             Self::NanCapabilities(_) => {

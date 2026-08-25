@@ -4,7 +4,7 @@ use std::num::NonZeroU8;
 
 use genetlink::message::RawGenlMessage;
 use netlink_packet_core::{
-    DefaultNla, Emitable, NetlinkMessage, NlaBuffer, Parseable,
+    DefaultNla, Emitable, NetlinkMessage, NlaBuffer, Parseable, NLA_F_NESTED,
 };
 use netlink_packet_generic::{GenlHeader, GenlMessage};
 
@@ -52,6 +52,15 @@ fn capabilities_and_phy_roundtrip_all_known_and_unknown_values() {
         roundtrip(attr);
     }
     roundtrip(&Nl80211Attr::NanCapabilities(attrs));
+
+    let phy = Nl80211NanCapabilitiesAttr::Phy(Vec::new());
+    let mut raw = vec![0; phy.buffer_len()];
+    phy.emit(&mut raw);
+    assert_eq!(7, u16::from_ne_bytes([raw[2], raw[3]]));
+    let capabilities = Nl80211Attr::NanCapabilities(Vec::new());
+    let mut raw = vec![0; capabilities.buffer_len()];
+    capabilities.emit(&mut raw);
+    assert_ne!(0, u16::from_ne_bytes([raw[2], raw[3]]) & NLA_F_NESTED);
 }
 
 #[test]
@@ -150,6 +159,45 @@ fn legacy_function_srf_filters_and_match_roundtrip() {
         Nl80211NanMatchAttr::PeerFunction(function),
         Nl80211NanMatchAttr::Other(DefaultNla::new(7, vec![1])),
     ]));
+
+    for attr in [
+        Nl80211Attr::NanFunction(Vec::new()),
+        Nl80211Attr::NanMatch(Vec::new()),
+    ] {
+        let mut raw = vec![0; attr.buffer_len()];
+        attr.emit(&mut raw);
+        assert_eq!(0, u16::from_ne_bytes([raw[2], raw[3]]) & NLA_F_NESTED);
+    }
+    let srf = Nl80211NanFunctionAttr::ServiceResponseFilter(Vec::new());
+    let mut raw = vec![0; srf.buffer_len()];
+    srf.emit(&mut raw);
+    assert_ne!(0, u16::from_ne_bytes([raw[2], raw[3]]) & NLA_F_NESTED);
+    for attr in [
+        Nl80211NanMatchAttr::LocalFunction(Vec::new()),
+        Nl80211NanMatchAttr::PeerFunction(Vec::new()),
+    ] {
+        let mut raw = vec![0; attr.buffer_len()];
+        attr.emit(&mut raw);
+        assert_eq!(0, u16::from_ne_bytes([raw[2], raw[3]]) & NLA_F_NESTED);
+    }
+
+    let bloom =
+        Nl80211NanServiceResponseFilter::bloom(true, vec![1, 2], 3).unwrap();
+    let request = Nl80211NanAddFunction::new(1, Vec::new())
+        .service_response_filter(bloom)
+        .attributes();
+    assert!(matches!(
+        &request[1],
+        Nl80211Attr::NanFunction(attrs)
+            if matches!(attrs.last(), Some(Nl80211NanFunctionAttr::ServiceResponseFilter(attrs)) if attrs.len() == 3)
+    ));
+    assert!(
+        Nl80211NanServiceResponseFilter::bloom(false, Vec::new(), 0).is_err()
+    );
+    assert!(
+        Nl80211NanServiceResponseFilter::mac_addresses(false, Vec::new())
+            .is_err()
+    );
 }
 
 #[test]
@@ -163,15 +211,15 @@ fn peer_maps_channels_and_all_top_level_nan_attributes_roundtrip() {
         Nl80211Attr::Other(DefaultNla::new(400, vec![7])),
     ];
     let maps = vec![
-        Nl80211NanPeerMap::new(1, 3, [0; 32]),
-        Nl80211NanPeerMap {
-            index: 5,
-            attributes: vec![
+        Nl80211NanPeerMap::new(1, 3, [0; 32]).unwrap(),
+        Nl80211NanPeerMap::from_raw_attributes(
+            5,
+            vec![
                 Nl80211NanPeerMapAttr::MapId(4),
                 Nl80211NanPeerMapAttr::TimeSlots([0xff; 32]),
                 Nl80211NanPeerMapAttr::Other(DefaultNla::new(20, vec![1])),
             ],
-        },
+        ),
     ];
     for attr in [
         Nl80211Attr::NanMasterPreference(1),
@@ -218,8 +266,12 @@ fn malformed_fixed_values_are_rejected_without_panics() {
 
 #[test]
 fn checked_request_payloads_enforce_schedule_structure() {
-    let channel =
-        Nl80211NanChannel::new(5220, Nl80211ChannelWidth::Mhz(20), [1; 6], 2);
+    let channel = Nl80211NanChannel::new(
+        5220,
+        Nl80211ChannelWidth::Mhz(20),
+        [1; 6],
+        NonZeroU8::new(2).unwrap(),
+    );
     assert!(Nl80211NanLocalSchedule::new(
         [1; 32],
         vec![channel.clone()],
@@ -247,9 +299,45 @@ fn checked_request_payloads_enforce_schedule_structure() {
         .attributes
         .contains(&Nl80211Attr::NanScheduleDeferred));
 
-    let map = Nl80211NanPeerMap::new(1, 1, [0; 32]);
+    assert!(Nl80211NanLocalSchedule::new(
+        [NAN_SCHED_NOT_AVAILABLE; 32],
+        vec![channel.clone()],
+        vec![1],
+        false,
+    )
+    .is_err());
+    assert!(Nl80211NanPeerMap::new(1, 16, [0; 32]).is_err());
+    let map = Nl80211NanPeerMap::new(1, 1, [0; 32]).unwrap();
     assert!(Nl80211NanPeerSchedule::new([2; 6], 3)
         .full_schedule(1, Vec::new(), vec![map.clone()])
+        .is_err());
+    let malformed = Nl80211NanPeerMap::from_raw_attributes(
+        2,
+        vec![Nl80211NanPeerMapAttr::MapId(1)],
+    );
+    assert!(Nl80211NanPeerSchedule::new([2; 6], 3)
+        .full_schedule(1, vec![channel.clone()], vec![malformed])
+        .is_err());
+    let duplicate_id = Nl80211NanPeerMap::new(2, 1, [0; 32]).unwrap();
+    assert!(Nl80211NanPeerSchedule::new([2; 6], 3)
+        .full_schedule(
+            1,
+            vec![channel.clone()],
+            vec![map.clone(), duplicate_id]
+        )
+        .is_err());
+    let second_channel = Nl80211NanChannel::new(
+        5240,
+        Nl80211ChannelWidth::Mhz(20),
+        [2; 6],
+        NonZeroU8::new(1).unwrap(),
+    );
+    assert!(Nl80211NanPeerSchedule::new([2; 6], 3)
+        .full_schedule(
+            1,
+            vec![channel.clone(), second_channel],
+            vec![map.clone()]
+        )
         .is_err());
     assert!(Nl80211NanPeerSchedule::new([2; 6], 3)
         .full_schedule(
@@ -295,57 +383,178 @@ fn native_endian_scalars_are_emitted_in_native_order() {
 }
 
 #[test]
-fn every_nan_event_command_dispatches_and_retains_message() {
-    let cases = [
-        (Nl80211Command::NanNextDwNotification, "next"),
-        (Nl80211Command::NanClusterJoined, "cluster"),
-        (Nl80211Command::NanSchedUpdateDone, "schedule"),
-        (Nl80211Command::NanUlwUpdate, "ulw"),
-        (Nl80211Command::NanChannelEvac, "evac"),
-        (Nl80211Command::NanMatch, "match"),
-    ];
-    for (cmd, expected) in cases {
-        let event = parse_event(Nl80211Message {
-            cmd,
-            attributes: vec![Nl80211Attr::Wdev(9)],
-        });
-        let Nl80211Event::Nan(event) = event else {
-            panic!("not a NAN event")
-        };
-        let actual = match event {
-            Nl80211NanEvent::NextDw(_) => "next",
-            Nl80211NanEvent::ClusterJoined(_) => "cluster",
-            Nl80211NanEvent::ScheduleUpdateDone(_) => "schedule",
-            Nl80211NanEvent::UlwUpdate(_) => "ulw",
-            Nl80211NanEvent::ChannelEvac(_) => "evac",
-            Nl80211NanEvent::Match(_) => "match",
-            Nl80211NanEvent::FunctionTerminated(_) => "termination",
-        };
-        assert_eq!(expected, actual);
-        assert_eq!(
-            &[Nl80211Attr::Wdev(9)],
-            event.message().attributes.as_slice()
-        );
-    }
+fn every_nan_event_exposes_typed_payload_and_retains_message() {
+    let source = vec![Nl80211Attr::Wiphy(2), Nl80211Attr::Wdev(9)];
 
-    let terminated = parse_event(Nl80211Message {
-        cmd: Nl80211Command::DelNanFunction,
-        attributes: vec![
-            Nl80211Attr::Cookie(3),
-            Nl80211Attr::NanFunction(vec![Nl80211NanFunctionAttr::InstanceId(
-                4,
-            )]),
-        ],
+    let mut attributes = source.clone();
+    attributes.push(Nl80211Attr::WiphyFreq(5220));
+    let event = parse_event(Nl80211Message {
+        cmd: Nl80211Command::NanNextDwNotification,
+        attributes,
+    });
+    let Nl80211Event::Nan(Nl80211NanEvent::NextDw(event)) = event else {
+        panic!("not a next-DW event")
+    };
+    assert_eq!(5220, event.frequency_mhz);
+    assert_eq!(source[1], event.message.attributes[1]);
+
+    let mut attributes = source.clone();
+    attributes.extend([
+        Nl80211Attr::NanConfig(vec![Nl80211NanConfigAttr::ClusterId([3; 6])]),
+        Nl80211Attr::NanNewCluster,
+    ]);
+    let event = parse_event(Nl80211Message {
+        cmd: Nl80211Command::NanClusterJoined,
+        attributes,
     });
     assert!(matches!(
-        terminated,
-        Nl80211Event::Nan(Nl80211NanEvent::FunctionTerminated(_))
+        event,
+        Nl80211Event::Nan(Nl80211NanEvent::ClusterJoined(event))
+            if event.cluster_id == [3; 6] && event.new_cluster
     ));
-    let request_echo = parse_event(Nl80211Message {
-        cmd: Nl80211Command::DelNanFunction,
-        attributes: vec![Nl80211Attr::Cookie(3)],
+
+    let mut attributes = source.clone();
+    attributes.push(Nl80211Attr::NanScheduleUpdateSuccess);
+    let event = parse_event(Nl80211Message {
+        cmd: Nl80211Command::NanSchedUpdateDone,
+        attributes,
     });
-    assert!(matches!(request_echo, Nl80211Event::Unmodeled(_)));
+    assert!(matches!(
+        event,
+        Nl80211Event::Nan(Nl80211NanEvent::ScheduleUpdateDone(event))
+            if event.success
+    ));
+
+    let mut attributes = source.clone();
+    attributes.push(Nl80211Attr::NanUlw(vec![4, 5]));
+    let event = parse_event(Nl80211Message {
+        cmd: Nl80211Command::NanUlwUpdate,
+        attributes,
+    });
+    assert!(matches!(
+        event,
+        Nl80211Event::Nan(Nl80211NanEvent::UlwUpdate(event))
+            if event.ulw == vec![4, 5]
+    ));
+
+    let mut attributes = source.clone();
+    attributes
+        .push(Nl80211Attr::NanChannel(vec![Nl80211Attr::WiphyFreq(5240)]));
+    let event = parse_event(Nl80211Message {
+        cmd: Nl80211Command::NanChannelEvac,
+        attributes,
+    });
+    assert!(matches!(
+        event,
+        Nl80211Event::Nan(Nl80211NanEvent::ChannelEvac(event))
+            if event.channel == vec![Nl80211Attr::WiphyFreq(5240)]
+    ));
+
+    let mut attributes = source.clone();
+    attributes.extend([
+        Nl80211Attr::Cookie(6),
+        Nl80211Attr::Mac([7; 6]),
+        Nl80211Attr::NanMatch(vec![Nl80211NanMatchAttr::LocalFunction(vec![
+            Nl80211NanFunctionAttr::InstanceId(8),
+        ])]),
+    ]);
+    let event = parse_event(Nl80211Message {
+        cmd: Nl80211Command::NanMatch,
+        attributes,
+    });
+    assert!(matches!(
+        event,
+        Nl80211Event::Nan(Nl80211NanEvent::Match(event))
+            if event.cookie == 6 && event.peer == [7; 6] && event.functions.len() == 1
+    ));
+
+    let mut attributes = source;
+    attributes.extend([
+        Nl80211Attr::Cookie(10),
+        Nl80211Attr::NanFunction(vec![
+            Nl80211NanFunctionAttr::InstanceId(11),
+            Nl80211NanFunctionAttr::TerminationReason(
+                Nl80211NanFunctionTerminationReason::TtlExpired,
+            ),
+        ]),
+    ]);
+    let event = parse_event(Nl80211Message {
+        cmd: Nl80211Command::DelNanFunction,
+        attributes,
+    });
+    assert!(matches!(
+        event,
+        Nl80211Event::Nan(Nl80211NanEvent::FunctionTerminated(event))
+            if event.cookie == 10 && event.instance_id == 11
+                && event.reason == Nl80211NanFunctionTerminationReason::TtlExpired
+    ));
+}
+
+#[test]
+fn malformed_nan_event_payload_falls_back_to_unmodeled() {
+    for cmd in [
+        Nl80211Command::NanNextDwNotification,
+        Nl80211Command::NanClusterJoined,
+        Nl80211Command::NanUlwUpdate,
+        Nl80211Command::NanChannelEvac,
+        Nl80211Command::NanMatch,
+        Nl80211Command::DelNanFunction,
+    ] {
+        let event = parse_event(Nl80211Message {
+            cmd,
+            attributes: vec![Nl80211Attr::Wiphy(2), Nl80211Attr::Wdev(9)],
+        });
+        assert!(
+            matches!(event, Nl80211Event::Unmodeled(message) if message.cmd == cmd)
+        );
+    }
+}
+
+#[test]
+fn new_interface_builder_and_response_identity() {
+    let attrs = Nl80211NewInterface::new(
+        2,
+        Nl80211InterfaceType::Nan,
+        "nan0".to_owned(),
+    )
+    .socket_owner(true)
+    .mac([3; 6])
+    .build();
+    assert!(attrs.contains(&Nl80211Attr::SocketOwner));
+    assert!(attrs.contains(&Nl80211Attr::Mac([3; 6])));
+    assert!(!Nl80211NewInterface::new(
+        2,
+        Nl80211InterfaceType::Nan,
+        "nan0".to_owned(),
+    )
+    .socket_owner(false)
+    .build()
+    .contains(&Nl80211Attr::SocketOwner));
+
+    let identity =
+        Nl80211NewInterfaceResponseIdentity::from_message(&Nl80211Message {
+            cmd: Nl80211Command::NewInterface,
+            attributes: vec![Nl80211Attr::Wdev(4), Nl80211Attr::IfIndex(5)],
+        })
+        .unwrap();
+    assert_eq!(4, identity.wdev);
+    assert_eq!(Some(5), identity.if_index);
+    assert_eq!(
+        None,
+        Nl80211NewInterfaceResponseIdentity::from_message(&Nl80211Message {
+            cmd: Nl80211Command::NewInterface,
+            attributes: vec![Nl80211Attr::Wdev(4)],
+        })
+        .unwrap()
+        .if_index
+    );
+    assert!(Nl80211NewInterfaceResponseIdentity::from_message(
+        &Nl80211Message {
+            cmd: Nl80211Command::NewInterface,
+            attributes: vec![Nl80211Attr::IfIndex(5)],
+        }
+    )
+    .is_err());
 }
 
 fn parse_event(message: Nl80211Message) -> Nl80211Event {

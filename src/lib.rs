@@ -101,7 +101,8 @@ pub use self::iface::{
     Nl80211InterfaceDeleteRequest, Nl80211InterfaceGetRequest,
     Nl80211InterfaceHandle, Nl80211InterfaceId, Nl80211InterfaceNewRequest,
     Nl80211InterfaceSetRequest, Nl80211InterfaceType,
-    Nl80211InterfaceVendorRequest, Nl80211NewInterface, Nl80211Vendor,
+    Nl80211InterfaceVendorRequest, Nl80211NewInterface,
+    Nl80211NewInterfaceResponseIdentity, Nl80211Vendor,
 };
 pub use self::key::{Nl80211KeyAttr, Nl80211KeyDefaultType, Nl80211KeyType};
 pub use self::key_request::{Nl80211Key, Nl80211KeyRequest};
@@ -110,13 +111,18 @@ pub use self::mlo::Nl80211MloLink;
 pub use self::nan::{
     Nl80211NanAddFunction, Nl80211NanBandConfig, Nl80211NanBandConfigAttr,
     Nl80211NanCapabilitiesAttr, Nl80211NanChangeConfig, Nl80211NanChannel,
-    Nl80211NanConfigAttr, Nl80211NanEvent, Nl80211NanFunctionAttr,
+    Nl80211NanChannelEvacEvent, Nl80211NanClusterJoinedEvent,
+    Nl80211NanConfigAttr, Nl80211NanEvent, Nl80211NanEventSource,
+    Nl80211NanFunctionAttr, Nl80211NanFunctionTerminatedEvent,
     Nl80211NanFunctionTerminationReason, Nl80211NanFunctionType,
     Nl80211NanHandle, Nl80211NanIndexedBytes, Nl80211NanIndexedMac,
-    Nl80211NanLocalSchedule, Nl80211NanMatchAttr, Nl80211NanPeerMap,
-    Nl80211NanPeerMapAttr, Nl80211NanPeerSchedule,
-    Nl80211NanPhyCapabilitiesAttr, Nl80211NanPublishType, Nl80211NanRequest,
-    Nl80211NanSrfAttr, Nl80211NanStart, NAN_SCHED_NOT_AVAILABLE,
+    Nl80211NanLocalSchedule, Nl80211NanMatchAttr, Nl80211NanMatchEvent,
+    Nl80211NanNextDwEvent, Nl80211NanPeerMap, Nl80211NanPeerMapAttr,
+    Nl80211NanPeerSchedule, Nl80211NanPhyCapabilitiesAttr,
+    Nl80211NanPublishType, Nl80211NanRequest,
+    Nl80211NanScheduleUpdateDoneEvent, Nl80211NanServiceResponseFilter,
+    Nl80211NanSrfAttr, Nl80211NanStart, Nl80211NanUlwUpdateEvent,
+    NAN_SCHED_NOT_AVAILABLE,
 };
 pub use self::rekey::Nl80211RekeyData;
 pub use self::rekey_request::{

@@ -2,7 +2,7 @@
 
 use netlink_packet_core::{
     parse_u16, parse_u32, parse_u8, DecodeError, DefaultNla, Emitable,
-    ErrorContext, Nla, NlaBuffer, Parseable, NLA_F_NESTED,
+    ErrorContext, Nla, NlaBuffer, Parseable,
 };
 
 use crate::bytes::{write_u16, write_u32};
@@ -54,7 +54,7 @@ impl Nla for Nl80211NanCapabilitiesAttr {
             Self::NumberOfAntennas(_) => NUM_ANTENNAS,
             Self::MaxChannelSwitchTime(_) => MAX_CHANNEL_SWITCH_TIME,
             Self::DeviceCapabilities(_) => CAPABILITIES,
-            Self::Phy(_) => PHY | NLA_F_NESTED,
+            Self::Phy(_) => PHY,
             Self::Other(v) => v.kind(),
         }
     }

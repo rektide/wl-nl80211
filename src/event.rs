@@ -59,9 +59,6 @@ pub enum Nl80211Event {
     /// `NL80211_CMD_DISASSOCIATE` event: the AP disassociated the STA;
     /// `reason` is the IEEE 802.11 reason code.
     Disassociated { reason: Ieee80211ReasonCode },
-    /// `NL80211_CMD_FRAME` event: a received management frame the socket
-    /// registered for.
-    Frame { frame: Vec<u8> },
     /// `NL80211_CMD_FRAME` event preserving frame metadata.
     FrameDetailed(Nl80211FrameEvent),
     /// `NL80211_CMD_FRAME_TX_STATUS` event preserving correlation and status
@@ -93,8 +90,6 @@ pub enum Nl80211Event {
     CqmRssi(Nl80211CqmRssiEvent),
     /// NAN owner-unicast or multicast event with the complete source message.
     Nan(Nl80211NanEvent),
-    /// Any other command: carries the unmodelled [`Nl80211Command`].
-    Unknown { cmd: Nl80211Command },
     /// Any other command, preserving the complete unmodeled message.
     Unmodeled(Nl80211Message),
 }
@@ -133,18 +128,14 @@ impl Nl80211Event {
                                     .map(|reason| {
                                         Nl80211Event::Deauthenticated { reason }
                                     })
-                                    .or(Some(Nl80211Event::Unknown {
-                                        cmd: Nl80211Command::Deauthenticate,
-                                    }))
+                                    .or(Some(Nl80211Event::Unmodeled(nl_msg)))
                             }
                             Nl80211Command::Disassociate => {
                                 attr_frame_reason(&nl_msg)
                                     .map(|reason| Nl80211Event::Disassociated {
                                         reason,
                                     })
-                                    .or(Some(Nl80211Event::Unknown {
-                                        cmd: Nl80211Command::Disassociate,
-                                    }))
+                                    .or(Some(Nl80211Event::Unmodeled(nl_msg)))
                             }
                             Nl80211Command::Frame => parse_frame_event(&nl_msg)
                                 .map(Nl80211Event::FrameDetailed),
@@ -198,9 +189,7 @@ impl Nl80211Event {
                                     .map(|reasons| Nl80211Event::WowlanWakeup {
                                         reasons,
                                     })
-                                    .or(Some(Nl80211Event::Unknown {
-                                        cmd: Nl80211Command::SetWowlan,
-                                    }))
+                                    .or(Some(Nl80211Event::Unmodeled(nl_msg)))
                             }
                             _ => Some(Nl80211Event::Unmodeled(nl_msg)),
                         }

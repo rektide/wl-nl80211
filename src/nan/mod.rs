@@ -23,11 +23,17 @@ pub use self::capability::{
 pub use self::config::{
     Nl80211NanBandConfig, Nl80211NanBandConfigAttr, Nl80211NanConfigAttr,
 };
-pub use self::event::Nl80211NanEvent;
+pub use self::event::{
+    Nl80211NanChannelEvacEvent, Nl80211NanClusterJoinedEvent, Nl80211NanEvent,
+    Nl80211NanEventSource, Nl80211NanFunctionTerminatedEvent,
+    Nl80211NanMatchEvent, Nl80211NanNextDwEvent,
+    Nl80211NanScheduleUpdateDoneEvent, Nl80211NanUlwUpdateEvent,
+};
 pub use self::function::{
     Nl80211NanFunctionAttr, Nl80211NanFunctionTerminationReason,
     Nl80211NanFunctionType, Nl80211NanIndexedBytes, Nl80211NanIndexedMac,
-    Nl80211NanMatchAttr, Nl80211NanPublishType, Nl80211NanSrfAttr,
+    Nl80211NanMatchAttr, Nl80211NanPublishType,
+    Nl80211NanServiceResponseFilter, Nl80211NanSrfAttr,
 };
 pub use self::handle::Nl80211NanHandle;
 pub use self::request::{

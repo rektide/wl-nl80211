@@ -391,8 +391,8 @@ impl Nla for Nl80211NanMatchAttr {
     }
     fn kind(&self) -> u16 {
         match self {
-            Self::LocalFunction(_) => 1 | NLA_F_NESTED,
-            Self::PeerFunction(_) => 2 | NLA_F_NESTED,
+            Self::LocalFunction(_) => 1,
+            Self::PeerFunction(_) => 2,
             Self::Other(v) => v.kind(),
         }
     }
@@ -403,6 +403,59 @@ impl Nla for Nl80211NanMatchAttr {
             }
             Self::Other(v) => v.emit_value(buffer),
         }
+    }
+}
+
+/// A checked service response filter for request construction.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Nl80211NanServiceResponseFilter {
+    attributes: Vec<Nl80211NanSrfAttr>,
+}
+
+impl Nl80211NanServiceResponseFilter {
+    pub fn bloom(
+        include: bool,
+        filter: Vec<u8>,
+        index: u8,
+    ) -> Result<Self, &'static str> {
+        if filter.is_empty() || filter.len() > 255 {
+            return Err("a NAN bloom filter must contain 1..=255 bytes");
+        }
+        let mut attributes = Vec::with_capacity(3);
+        if include {
+            attributes.push(Nl80211NanSrfAttr::Include);
+        }
+        attributes.push(Nl80211NanSrfAttr::BloomFilter(filter));
+        attributes.push(Nl80211NanSrfAttr::BloomFilterIndex(index));
+        Ok(Self { attributes })
+    }
+
+    pub fn mac_addresses(
+        include: bool,
+        addresses: Vec<[u8; 6]>,
+    ) -> Result<Self, &'static str> {
+        if addresses.is_empty() || addresses.len() > 255 {
+            return Err("a NAN SRF MAC list must contain 1..=255 addresses");
+        }
+        let mut attributes = Vec::with_capacity(2);
+        if include {
+            attributes.push(Nl80211NanSrfAttr::Include);
+        }
+        attributes.push(Nl80211NanSrfAttr::MacAddresses(
+            addresses
+                .into_iter()
+                .enumerate()
+                .map(|(index, address)| Nl80211NanIndexedMac {
+                    index: index as u16,
+                    address,
+                })
+                .collect(),
+        ));
+        Ok(Self { attributes })
+    }
+
+    pub fn into_attributes(self) -> Vec<Nl80211NanSrfAttr> {
+        self.attributes
     }
 }
 impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>>

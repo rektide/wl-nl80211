@@ -19,6 +19,7 @@ pub use self::get::Nl80211InterfaceGetRequest;
 pub use self::handle::Nl80211Interface;
 pub use self::handle::Nl80211InterfaceHandle;
 pub use self::handle::Nl80211NewInterface;
+pub use self::handle::Nl80211NewInterfaceResponseIdentity;
 pub use self::handle::Nl80211Vendor;
 pub use self::id::Nl80211InterfaceId;
 pub use self::iface_type::Nl80211InterfaceType;
