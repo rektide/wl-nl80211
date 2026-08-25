@@ -17,8 +17,8 @@ use genetlink::message::RawGenlMessage;
 use netlink_packet_core::NetlinkMessage;
 
 use crate::{
-    Ieee80211ReasonCode, Ieee80211StatusCode, Nl80211Command, Nl80211Event,
-    Nl80211WowlanWakeup,
+    Ieee80211ReasonCode, Ieee80211StatusCode, Nl80211Attr, Nl80211Command,
+    Nl80211Event, Nl80211InterfaceId, Nl80211WowlanWakeup,
 };
 
 // Ieee80211StatusCode: known IEEE 802.11 status codes map to named variants,
@@ -494,12 +494,19 @@ fn test_captured_frame_event() {
         0xff, 0x07, 0x98, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x00, 0x00,
     ];
     match parse_event(&raw).expect("parse event") {
-        Nl80211Event::Frame { frame } => {
-            assert_eq!(125, frame.len());
+        Nl80211Event::FrameDetailed(event) => {
+            assert_eq!(125, event.frame.len());
+            assert_eq!(
+                Some(Nl80211InterfaceId::Wdev(90_194_313_217)),
+                event.interface
+            );
+            assert_eq!(Some(2412), event.frequency_mhz);
+            assert_eq!(Some(-50), event.signal_dbm);
+            assert!(event.attributes.contains(&Nl80211Attr::WiphyFreq(2412)));
             // Probe request: management subtype 4, broadcast DA.
-            assert_eq!(&frame[0..2], &[0x40, 0x00]);
+            assert_eq!(&event.frame[0..2], &[0x40, 0x00]);
             // First IE (supported rates) follows the 26-byte frame header.
-            assert_eq!(&frame[26..28], &[0x01, 0x08]);
+            assert_eq!(&event.frame[26..28], &[0x01, 0x08]);
         }
         other => panic!("unexpected event: {other:?}"),
     }
@@ -629,10 +636,9 @@ fn test_captured_new_scan_results_event() {
     );
 }
 
-// An event command the enum does not model (NL80211_CMD_FRAME_TX_STATUS)
-// falls back to `Unknown`.
+// Frame TX status retains the frame, interface, cookie, and ACK flag.
 #[test]
-fn test_captured_unknown_event() {
+fn test_captured_frame_tx_status_event() {
     let raw = vec![
         0x64, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x3c, 0x01, 0x00, 0x00, 0x08, 0x00, 0x01, 0x00,
@@ -644,10 +650,37 @@ fn test_captured_unknown_event() {
         0x0c, 0x00, 0x58, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x04, 0x00, 0x5c, 0x00,
     ];
-    assert_eq!(
-        Nl80211Event::Unknown {
-            cmd: Nl80211Command::FrameTxStatus,
-        },
-        parse_event(&raw).expect("parse event")
-    );
+    match parse_event(&raw).expect("parse event") {
+        Nl80211Event::FrameTxStatusDetailed(event) => {
+            assert_eq!(
+                Some(Nl80211InterfaceId::Wdev(90_194_313_217)),
+                event.interface
+            );
+            assert_eq!(Some(2), event.cookie);
+            assert!(event.acknowledged);
+            assert_eq!(30, event.frame.len());
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
+}
+
+#[test]
+fn test_unmodeled_event_preserves_complete_message() {
+    // NAN_NEXT_DW_NOTIFICATION with WIPHY and IFINDEX attributes. The command
+    // is known, but no semantic event model exists yet.
+    let raw = vec![
+        0x24, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x9e, 0x01, 0x00, 0x00, 0x08, 0x00, 0x01, 0x00,
+        0x12, 0x00, 0x00, 0x00, 0x08, 0x00, 0x03, 0x00, 0xd3, 0x01, 0x00, 0x00,
+    ];
+    match parse_event(&raw).expect("parse event") {
+        Nl80211Event::Unmodeled(message) => {
+            assert_eq!(Nl80211Command::NanNextDwNotification, message.cmd);
+            assert_eq!(
+                vec![Nl80211Attr::Wiphy(18), Nl80211Attr::IfIndex(467)],
+                message.attributes
+            );
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
 }

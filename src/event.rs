@@ -6,12 +6,30 @@ use netlink_packet_core::{NetlinkMessage, NetlinkPayload};
 use crate::event_status::{Ieee80211ReasonCode, Ieee80211StatusCode};
 use crate::{
     Ieee80211AssocRespFrame, Ieee80211AuthFrame, Nl80211Attr, Nl80211Command,
-    Nl80211CqmRssiEvent, Nl80211Message, Nl80211WowlanTriggersSupport,
-    Nl80211WowlanWakeup,
+    Nl80211CqmRssiEvent, Nl80211InterfaceId, Nl80211Message,
+    Nl80211WowlanTriggersSupport, Nl80211WowlanWakeup,
 };
 
-/// A multicast nl80211 event received from the kernel, e.g. on the `mlme`,
-/// `scan` or `config` groups (see [`crate::new_multicast_connection`]).
+/// Metadata accompanying an nl80211 management-frame event.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Nl80211FrameEvent {
+    pub interface: Option<Nl80211InterfaceId>,
+    pub frequency_mhz: Option<u32>,
+    pub signal_dbm: Option<i32>,
+    pub rx_mgmt_flags: Option<u32>,
+    pub cookie: Option<u64>,
+    pub acknowledged: bool,
+    pub tx_hw_timestamp: Option<u64>,
+    pub rx_hw_timestamp: Option<u64>,
+    pub frame: Vec<u8>,
+    /// Complete original attribute list, including the attributes represented
+    /// by the fields above, for forward compatibility.
+    pub attributes: Vec<Nl80211Attr>,
+}
+
+/// An unsolicited nl80211 event received from the kernel. Events can arrive
+/// through a multicast group, owner-unicast delivery, or a per-socket frame
+/// registration.
 #[derive(Debug, PartialEq, Eq, Clone)]
 #[non_exhaustive]
 pub enum Nl80211Event {
@@ -44,6 +62,11 @@ pub enum Nl80211Event {
     /// `NL80211_CMD_FRAME` event: a received management frame the socket
     /// registered for.
     Frame { frame: Vec<u8> },
+    /// `NL80211_CMD_FRAME` event preserving frame metadata.
+    FrameDetailed(Nl80211FrameEvent),
+    /// `NL80211_CMD_FRAME_TX_STATUS` event preserving correlation and status
+    /// metadata.
+    FrameTxStatusDetailed(Nl80211FrameEvent),
     /// `NL80211_CMD_CONTROL_PORT_FRAME` event: an EAPOL (802.1X control
     /// port) frame received over nl80211.
     ControlPortFrame { frame: Vec<u8> },
@@ -70,14 +93,16 @@ pub enum Nl80211Event {
     CqmRssi(Nl80211CqmRssiEvent),
     /// Any other command: carries the unmodelled [`Nl80211Command`].
     Unknown { cmd: Nl80211Command },
+    /// Any other command, preserving the complete unmodeled message.
+    Unmodeled(Nl80211Message),
 }
 
 impl Nl80211Event {
-    /// Parse a raw netlink message received from the nl80211 multicast
-    /// groups into a typed event.
+    /// Parse a raw unsolicited netlink message into a typed event.
     ///
     /// The `NetlinkMessage<RawGenlMessage>` values come from the
-    /// `UnboundedReceiver` returned by [`crate::new_multicast_connection`].
+    /// `UnboundedReceiver` returned by [`crate::new_connection`] or
+    /// [`crate::new_multicast_connection`].
     /// Returns `None` when the message is a netlink error or cannot be
     /// parsed as an nl80211 message.
     pub fn parse(msg: NetlinkMessage<RawGenlMessage>) -> Option<Nl80211Event> {
@@ -119,8 +144,12 @@ impl Nl80211Event {
                                         cmd: Nl80211Command::Disassociate,
                                     }))
                             }
-                            Nl80211Command::Frame => attr_frame(&nl_msg)
-                                .map(|frame| Nl80211Event::Frame { frame }),
+                            Nl80211Command::Frame => parse_frame_event(&nl_msg)
+                                .map(Nl80211Event::FrameDetailed),
+                            Nl80211Command::FrameTxStatus => {
+                                parse_frame_event(&nl_msg)
+                                    .map(Nl80211Event::FrameTxStatusDetailed)
+                            }
                             Nl80211Command::PortAuthorized => {
                                 Some(Nl80211Event::PortAuthorized)
                             }
@@ -157,7 +186,7 @@ impl Nl80211Event {
                                         cmd: Nl80211Command::SetWowlan,
                                     }))
                             }
-                            other => Some(Nl80211Event::Unknown { cmd: other }),
+                            _ => Some(Nl80211Event::Unmodeled(nl_msg)),
                         }
                     }
                     Err(e) => {
@@ -216,6 +245,53 @@ fn attr_frame(msg: &Nl80211Message) -> Option<Vec<u8>> {
         Nl80211Attr::Frame(frame) => Some(frame.clone()),
         _ => None,
     })
+}
+
+fn parse_frame_event(msg: &Nl80211Message) -> Option<Nl80211FrameEvent> {
+    let frame = attr_frame(msg)?;
+    let mut event = Nl80211FrameEvent {
+        interface: None,
+        frequency_mhz: None,
+        signal_dbm: None,
+        rx_mgmt_flags: None,
+        cookie: None,
+        acknowledged: false,
+        tx_hw_timestamp: None,
+        rx_hw_timestamp: None,
+        frame,
+        attributes: msg.attributes.clone(),
+    };
+
+    for attr in &msg.attributes {
+        match attr {
+            Nl80211Attr::IfIndex(if_index) => {
+                event.interface = Some(Nl80211InterfaceId::IfIndex(*if_index));
+            }
+            Nl80211Attr::Wdev(wdev) => {
+                event.interface = Some(Nl80211InterfaceId::Wdev(*wdev));
+            }
+            Nl80211Attr::WiphyFreq(frequency) => {
+                event.frequency_mhz = Some(*frequency);
+            }
+            Nl80211Attr::RxSignalDbm(signal) => {
+                event.signal_dbm = Some(*signal)
+            }
+            Nl80211Attr::RxMgmtFlags(flags) => {
+                event.rx_mgmt_flags = Some(*flags)
+            }
+            Nl80211Attr::Cookie(cookie) => event.cookie = Some(*cookie),
+            Nl80211Attr::Ack => event.acknowledged = true,
+            Nl80211Attr::TxHwTimestamp(timestamp) => {
+                event.tx_hw_timestamp = Some(*timestamp);
+            }
+            Nl80211Attr::RxHwTimestamp(timestamp) => {
+                event.rx_hw_timestamp = Some(*timestamp);
+            }
+            _ => {}
+        }
+    }
+
+    Some(event)
 }
 
 fn attr_wowlan_wakeup(

@@ -14,8 +14,11 @@ const NL80211_IFTYPE_P2P_GO: u16 = 9;
 const NL80211_IFTYPE_P2P_DEVICE: u16 = 10;
 const NL80211_IFTYPE_OCB: u16 = 11;
 const NL80211_IFTYPE_NAN: u16 = 12;
+const NL80211_IFTYPE_NAN_DATA: u16 = 13;
+const NL80211_IFTYPE_PD: u16 = 14;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[non_exhaustive]
 pub enum Nl80211IfMode {
     Adhoc,
     Station,
@@ -29,6 +32,8 @@ pub enum Nl80211IfMode {
     P2pDevice,
     Ocb,
     Nan,
+    NanData,
+    Pd,
     Other(u16),
 }
 
@@ -47,6 +52,8 @@ impl From<u16> for Nl80211IfMode {
             NL80211_IFTYPE_P2P_DEVICE => Self::P2pDevice,
             NL80211_IFTYPE_OCB => Self::Ocb,
             NL80211_IFTYPE_NAN => Self::Nan,
+            NL80211_IFTYPE_NAN_DATA => Self::NanData,
+            NL80211_IFTYPE_PD => Self::Pd,
             _ => Self::Other(d),
         }
     }
@@ -67,6 +74,8 @@ impl From<Nl80211IfMode> for u16 {
             Nl80211IfMode::P2pDevice => NL80211_IFTYPE_P2P_DEVICE,
             Nl80211IfMode::Ocb => NL80211_IFTYPE_OCB,
             Nl80211IfMode::Nan => NL80211_IFTYPE_NAN,
+            Nl80211IfMode::NanData => NL80211_IFTYPE_NAN_DATA,
+            Nl80211IfMode::Pd => NL80211_IFTYPE_PD,
             Nl80211IfMode::Other(d) => d,
         }
     }
@@ -91,6 +100,8 @@ impl Nla for Nl80211IfMode {
             Nl80211IfMode::P2pDevice => NL80211_IFTYPE_P2P_DEVICE,
             Nl80211IfMode::Ocb => NL80211_IFTYPE_OCB,
             Nl80211IfMode::Nan => NL80211_IFTYPE_NAN,
+            Nl80211IfMode::NanData => NL80211_IFTYPE_NAN_DATA,
+            Nl80211IfMode::Pd => NL80211_IFTYPE_PD,
             Nl80211IfMode::Other(d) => *d,
         }
     }

@@ -3,7 +3,7 @@
 use crate::{
     Nl80211Attr, Nl80211AttrsBuilder, Nl80211Handle,
     Nl80211InterfaceDeleteRequest, Nl80211InterfaceGetRequest,
-    Nl80211InterfaceNewRequest, Nl80211InterfaceSetRequest,
+    Nl80211InterfaceId, Nl80211InterfaceNewRequest, Nl80211InterfaceSetRequest,
     Nl80211InterfaceType, Nl80211InterfaceVendorRequest,
 };
 
@@ -15,7 +15,20 @@ pub struct Nl80211Interface;
 impl Nl80211Interface {
     /// Change properties of the interface
     pub fn new(if_index: u32) -> Nl80211AttrsBuilder<Self> {
-        Nl80211AttrsBuilder::<Self>::new().if_index(if_index)
+        Self::for_interface(Nl80211InterfaceId::IfIndex(if_index))
+    }
+
+    /// Build attributes for a non-netdev interface identified by `wdev`, such
+    /// as a NAN management interface being deleted.
+    pub fn new_wdev(wdev: u64) -> Nl80211AttrsBuilder<Self> {
+        Self::for_interface(Nl80211InterfaceId::Wdev(wdev))
+    }
+
+    /// Build attributes for an interface identity.
+    pub fn for_interface(
+        interface: Nl80211InterfaceId,
+    ) -> Nl80211AttrsBuilder<Self> {
+        Nl80211AttrsBuilder::<Self>::new().interface_id(interface)
     }
 }
 
@@ -114,7 +127,7 @@ impl Nl80211InterfaceHandle {
     /// Per [nl80211.h](https://github.com/torvalds/linux/blob/v6.17/include/uapi/linux/nl80211.h#L380),
     /// the required attributes are:
     ///
-    /// - [`Nl80211Attr::IfIndex`] (see also [`Nl80211AttrsBuilder::if_index`])
+    /// - [`Nl80211Attr::IfIndex`] or [`Nl80211Attr::Wdev`]
     pub fn delete(
         &mut self,
         attributes: Vec<Nl80211Attr>,

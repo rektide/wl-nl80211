@@ -6,7 +6,7 @@ use netlink_packet_generic::GenlMessage;
 
 use crate::{
     nl80211_execute, Nl80211Attr, Nl80211AttrsBuilder, Nl80211Command,
-    Nl80211Error, Nl80211Handle, Nl80211Message,
+    Nl80211Error, Nl80211Handle, Nl80211InterfaceId, Nl80211Message,
 };
 
 /// Helper to build the attribute list for a `NL80211_CMD_FRAME` request, used
@@ -23,7 +23,20 @@ pub struct Nl80211Frame;
 impl Nl80211Frame {
     /// Start building a frame transmit request for the interface `if_index`.
     pub fn new(if_index: u32) -> Nl80211AttrsBuilder<Self> {
-        Nl80211AttrsBuilder::<Self>::new().if_index(if_index)
+        Self::for_interface(Nl80211InterfaceId::IfIndex(if_index))
+    }
+
+    /// Start building a frame transmit request for a non-netdev wireless
+    /// interface identified by `wdev`.
+    pub fn new_wdev(wdev: u64) -> Nl80211AttrsBuilder<Self> {
+        Self::for_interface(Nl80211InterfaceId::Wdev(wdev))
+    }
+
+    /// Start building a frame transmit request for an interface identity.
+    pub fn for_interface(
+        interface: Nl80211InterfaceId,
+    ) -> Nl80211AttrsBuilder<Self> {
+        Nl80211AttrsBuilder::<Self>::new().interface_id(interface)
     }
 }
 
@@ -36,6 +49,20 @@ impl Nl80211AttrsBuilder<Nl80211Frame> {
     /// The raw IEEE 802.11 management frame to transmit.
     pub fn frame(self, frame: Vec<u8>) -> Self {
         self.replace(Nl80211Attr::Frame(frame))
+    }
+
+    /// Duration in milliseconds to wait for the frame exchange.
+    pub fn duration(self, duration_ms: u32) -> Self {
+        self.replace(Nl80211Attr::Duration(duration_ms))
+    }
+
+    /// Request transmission without waiting for an acknowledgement.
+    pub fn dont_wait_for_ack(self, enable: bool) -> Self {
+        if enable {
+            self.replace(Nl80211Attr::DontWaitForAck)
+        } else {
+            self.remove(Nl80211Attr::DontWaitForAck.kind())
+        }
     }
 }
 
@@ -91,8 +118,21 @@ impl Nl80211RegisterFrame {
     /// Defaults the match prefix to empty (match all frames of the registered
     /// type); the kernel requires the match attribute to be present.
     pub fn new(if_index: u32) -> Nl80211AttrsBuilder<Self> {
+        Self::for_interface(Nl80211InterfaceId::IfIndex(if_index))
+    }
+
+    /// Start building a frame registration for a non-netdev wireless
+    /// interface identified by `wdev`.
+    pub fn new_wdev(wdev: u64) -> Nl80211AttrsBuilder<Self> {
+        Self::for_interface(Nl80211InterfaceId::Wdev(wdev))
+    }
+
+    /// Start building a frame registration for an interface identity.
+    pub fn for_interface(
+        interface: Nl80211InterfaceId,
+    ) -> Nl80211AttrsBuilder<Self> {
         Nl80211AttrsBuilder::<Self>::new()
-            .if_index(if_index)
+            .interface_id(interface)
             .frame_match(Vec::new())
     }
 }
@@ -108,6 +148,15 @@ impl Nl80211AttrsBuilder<Nl80211RegisterFrame> {
     /// for all frames of the given type.
     pub fn frame_match(self, prefix: Vec<u8>) -> Self {
         self.replace(Nl80211Attr::FrameMatch(prefix))
+    }
+
+    /// Include multicast frames in this socket's registration.
+    pub fn receive_multicast(self, enable: bool) -> Self {
+        if enable {
+            self.replace(Nl80211Attr::ReceiveMulticast)
+        } else {
+            self.remove(Nl80211Attr::ReceiveMulticast.kind())
+        }
     }
 }
 

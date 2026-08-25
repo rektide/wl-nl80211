@@ -82,7 +82,7 @@ pub use self::element::{
     Ieee80211RsnExtCapbilities,
 };
 pub use self::error::Nl80211Error;
-pub use self::event::Nl80211Event;
+pub use self::event::{Nl80211Event, Nl80211FrameEvent};
 pub use self::event_status::{Ieee80211ReasonCode, Ieee80211StatusCode};
 pub use self::ext_cap::{
     Ieee80211ExtendedCapability, Nl80211IfTypeExtCapa, Nl80211IfTypeExtCapas,
@@ -98,7 +98,7 @@ pub use self::iface::{
     Nl80211IfaceComb, Nl80211IfaceCombAttribute, Nl80211IfaceCombLimit,
     Nl80211IfaceCombLimitAttribute, Nl80211Interface,
     Nl80211InterfaceDeleteRequest, Nl80211InterfaceGetRequest,
-    Nl80211InterfaceHandle, Nl80211InterfaceNewRequest,
+    Nl80211InterfaceHandle, Nl80211InterfaceId, Nl80211InterfaceNewRequest,
     Nl80211InterfaceSetRequest, Nl80211InterfaceType,
     Nl80211InterfaceVendorRequest, Nl80211NewInterface, Nl80211Vendor,
 };
@@ -152,10 +152,10 @@ pub use self::wifi7::{
 pub use self::wiphy::{
     Nl80211Band, Nl80211BandIftypeData, Nl80211BandInfo, Nl80211BandType,
     Nl80211BandTypes, Nl80211Channel, Nl80211ChannelSwitchRequest,
-    Nl80211Frequency, Nl80211FrequencyInfo, Nl80211IfMode, Nl80211Rate,
-    Nl80211WiphyGetRequest, Nl80211WiphyHandle, Nl80211WowlanTcpTriggerSupport,
-    Nl80211WowlanTriggerPatternSupport, Nl80211WowlanTriggersSupport,
-    Nl80211WowlanWakeup,
+    Nl80211Frequency, Nl80211FrequencyInfo, Nl80211IfMode, Nl80211IfType,
+    Nl80211Rate, Nl80211WiphyGetRequest, Nl80211WiphyHandle,
+    Nl80211WowlanTcpTriggerSupport, Nl80211WowlanTriggerPatternSupport,
+    Nl80211WowlanTriggersSupport, Nl80211WowlanWakeup,
 };
 pub use self::wowlan_request::{Nl80211Wowlan, Nl80211WowlanRequest};
 

@@ -66,6 +66,11 @@ impl Nl80211MulticastGroup {
 
 #[cfg(feature = "tokio_socket")]
 #[allow(clippy::type_complexity)]
+/// Create an nl80211 connection.
+///
+/// The returned receiver carries unsolicited messages sent directly to this
+/// socket, including owner-unicast NAN notifications and frames delivered for
+/// per-socket registrations. It must be drained while the connection is in use.
 pub fn new_connection() -> io::Result<(
     Connection<RawGenlMessage>,
     Nl80211Handle,
@@ -94,6 +99,10 @@ pub fn new_multicast_connection(
 }
 
 #[allow(clippy::type_complexity)]
+/// Create an nl80211 connection using a caller-selected async socket type.
+///
+/// The returned receiver carries owner-unicast and other unsolicited messages,
+/// not only multicast traffic.
 pub fn new_connection_with_socket<S>() -> io::Result<(
     Connection<RawGenlMessage, S>,
     Nl80211Handle,
