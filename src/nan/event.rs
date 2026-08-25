@@ -193,7 +193,10 @@ impl Nl80211NanEvent {
                 let ulw = msg.attributes.iter().find_map(|attr| match attr {
                     Nl80211Attr::NanUlw(ulw) => Some(ulw.clone()),
                     _ => None,
-                })?;
+                })
+                // The kernel may report an ULW update without a blob when
+                // the device stopped publishing ULWs.
+                .unwrap_or_default();
                 Some(Self::UlwUpdate {
                     wiphy,
                     wdev: wdev?,
