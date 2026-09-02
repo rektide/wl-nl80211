@@ -18,7 +18,8 @@ mod request;
 mod schedule;
 
 pub use self::capability::{
-    Nl80211NanCapabilitiesAttr, Nl80211NanPhyCapabilitiesAttr,
+    Nl80211NanCapabilities, Nl80211NanCapabilitiesAttr,
+    Nl80211NanPhyCapabilities, Nl80211NanPhyCapabilitiesAttr,
 };
 pub use self::config::{
     Nl80211NanBandConfig, Nl80211NanBandConfigAttr, Nl80211NanConfigAttr,

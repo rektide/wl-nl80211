@@ -17,6 +17,9 @@
    identity helpers.
  - Add NAN PD lifecycle commands START_PD (166) and STOP_PD (167) as named
    command variants.
+ - Add a typed NAN capability view over the wiphy-reported
+   `NL80211_ATTR_NAN_CAPABILITIES` children, with fixed-width HT/VHT/HE PHY
+   blobs and lossless retention of unknown children.
 
 ### Bug fixes
  - Preserve kernel no-flag nested encoding for legacy NAN function/match and
