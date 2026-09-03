@@ -39,7 +39,12 @@ pub struct Nl80211NanScheduleUpdateDoneEvent {
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Nl80211NanUlwUpdateEvent {
     pub source: Nl80211NanEventSource,
-    pub ulw: Vec<u8>,
+    /// Updated ULW data, or `None` when the device now publishes no ULW.
+    ///
+    /// This is an emitted-but-empty notification, not a parse failure:
+    /// `cfg80211_nan_ulw_update()` includes `NL80211_ATTR_NAN_ULW` only when
+    /// the kernel receives both a non-null `ulw` and a nonzero `ulw_len`.
+    pub ulw: Option<Vec<u8>>,
     pub message: Nl80211Message,
 }
 
@@ -141,12 +146,10 @@ impl Nl80211NanEvent {
                 ))
             }
             Nl80211Command::NanUlwUpdate => {
-                let Some(ulw) = find(&message, |attr| match attr {
+                let ulw = find(&message, |attr| match attr {
                     Nl80211Attr::NanUlw(value) => Some(value.clone()),
                     _ => None,
-                }) else {
-                    return Err(message);
-                };
+                });
                 Ok(Self::UlwUpdate(Nl80211NanUlwUpdateEvent {
                     source,
                     ulw,

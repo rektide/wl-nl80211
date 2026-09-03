@@ -207,7 +207,7 @@ fn nan_ulw_update_with_blob_from_kernel_source() {
     assert!(matches!(
         event,
         Nl80211Event::Nan(Nl80211NanEvent::UlwUpdate(event))
-            if event.ulw == vec![0x17, 0x01, 0x02]
+            if event.ulw == Some(vec![0x17, 0x01, 0x02])
     ));
 }
 
@@ -216,8 +216,8 @@ fn nan_ulw_update_without_blob_is_valid_kernel_shape() {
     // Provenance: nl80211.h:1411-1414,1701,3129-3131 and nl80211.c
     // cfg80211_nan_ulw_update():23536-23577. The `(ulw && ulw_len)` branch
     // deliberately emits no NAN_ULW attribute here, but still sends the
-    // owner-unicast notification. The current typed parser falls back to
-    // Unmodeled; W4 will represent this valid shape as `ulw: None`.
+    // owner-unicast notification, represented as `ulw: None` rather than a
+    // parse failure.
     let raw = vec![
         0x28, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0xa4, 0x01, 0x00, 0x00, 0x08, 0x00, 0x01, 0x00,
@@ -234,10 +234,8 @@ fn nan_ulw_update_without_blob_is_valid_kernel_shape() {
 
     assert!(matches!(
         event,
-        Nl80211Event::Unmodeled(Nl80211Message {
-            cmd: Nl80211Command::NanUlwUpdate,
-            attributes,
-        }) if attributes == source()
+        Nl80211Event::Nan(Nl80211NanEvent::UlwUpdate(event))
+            if event.ulw.is_none() && event.message.attributes == source()
     ));
 }
 

@@ -22,6 +22,8 @@
    blobs and lossless retention of unknown children.
 
 ### Bug fixes
+ - Type blob-less NAN ULW updates as notifications that the device now
+   publishes no ULW, rather than falling back to an unmodeled event.
  - Preserve kernel no-flag nested encoding for legacy NAN function/match and
    PHY capability attributes.
  - Retain malformed or future unsolicited events instead of silently dropping

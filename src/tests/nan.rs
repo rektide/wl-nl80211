@@ -454,7 +454,7 @@ fn every_nan_event_exposes_typed_payload_and_retains_message() {
     assert!(matches!(
         event,
         Nl80211Event::Nan(Nl80211NanEvent::UlwUpdate(event))
-            if event.ulw == vec![4, 5]
+            if event.ulw == Some(vec![4, 5])
     ));
 
     let mut attributes = source.clone();
@@ -515,7 +515,6 @@ fn malformed_nan_event_payload_falls_back_to_unmodeled() {
     for cmd in [
         Nl80211Command::NanNextDwNotification,
         Nl80211Command::NanClusterJoined,
-        Nl80211Command::NanUlwUpdate,
         Nl80211Command::NanChannelEvac,
         Nl80211Command::NanMatch,
         Nl80211Command::DelNanFunction,
