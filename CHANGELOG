@@ -3,8 +3,12 @@
 ### Breaking changes
  - Add current NAN/NAN_DATA/PD command and interface variants and mark their
    public enums non-exhaustive.
- - Preserve complete frame metadata and unmodeled unsolicited messages in the
-   typed event API.
+ - Replace `FrameDetailed(Nl80211FrameEvent)` and
+   `FrameTxStatusDetailed(Nl80211FrameEvent)` with distinct
+   `FrameReceived(Nl80211FrameReceivedEvent)` and
+   `FrameTxStatus(Nl80211FrameTxStatusEvent)` variants carrying complete
+   IFINDEX/WDEV identity and command-specific metadata; retain unmodeled
+   unsolicited messages intact.
 
 ### New features
  - Add typed modern and legacy NAN capabilities, configuration, discovery

@@ -19,7 +19,7 @@ use netlink_packet_core::NetlinkMessage;
 use super::assert_event_fixture;
 use crate::{
     Ieee80211ReasonCode, Ieee80211StatusCode, Nl80211Attr, Nl80211Command,
-    Nl80211Event, Nl80211InterfaceId, Nl80211Message, Nl80211WowlanWakeup,
+    Nl80211Event, Nl80211Message, Nl80211WowlanWakeup,
 };
 
 // Ieee80211StatusCode: known IEEE 802.11 status codes map to named variants,
@@ -497,13 +497,12 @@ fn test_captured_frame_event() {
         0xff, 0x07, 0x98, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x00, 0x00,
     ];
     match parse_event(&raw).expect("parse event") {
-        Nl80211Event::FrameDetailed(event) => {
+        Nl80211Event::FrameReceived(event) => {
             assert_eq!(125, event.frame.len());
-            assert_eq!(
-                Some(Nl80211InterfaceId::Wdev(90_194_313_217)),
-                event.interface
-            );
+            assert_eq!(Some(471), event.if_index);
+            assert_eq!(Some(90_194_313_217), event.wdev);
             assert_eq!(Some(2412), event.frequency_mhz);
+            assert_eq!(Some(0), event.frequency_offset_khz);
             assert_eq!(Some(-50), event.signal_dbm);
             assert!(event.attributes.contains(&Nl80211Attr::WiphyFreq(2412)));
             // Probe request: management subtype 4, broadcast DA.
@@ -690,11 +689,9 @@ fn test_captured_frame_tx_status_event() {
         0x04, 0x00, 0x5c, 0x00,
     ];
     match parse_event(&raw).expect("parse event") {
-        Nl80211Event::FrameTxStatusDetailed(event) => {
-            assert_eq!(
-                Some(Nl80211InterfaceId::Wdev(90_194_313_217)),
-                event.interface
-            );
+        Nl80211Event::FrameTxStatus(event) => {
+            assert_eq!(Some(471), event.if_index);
+            assert_eq!(Some(90_194_313_217), event.wdev);
             assert_eq!(Some(2), event.cookie);
             assert!(event.acknowledged);
             assert_eq!(30, event.frame.len());
@@ -750,15 +747,11 @@ fn frame_rx_netdev_shape_from_kernel_source() {
         &raw,
     );
 
-    let Nl80211Event::FrameDetailed(event) = event else {
+    let Nl80211Event::FrameReceived(event) = event else {
         panic!("not a frame RX event")
     };
-    // The retained attributes pin both IDs and the offset. W2 will replace
-    // this lossy last-write-wins field with independent typed fields.
-    assert_eq!(
-        Some(Nl80211InterfaceId::Wdev(0x0102_0304_0506_0708)),
-        event.interface
-    );
+    assert_eq!(Some(0x1122_3344), event.if_index);
+    assert_eq!(Some(0x0102_0304_0506_0708), event.wdev);
     assert!(event
         .attributes
         .contains(&Nl80211Attr::IfIndex(0x1122_3344)));
@@ -769,12 +762,11 @@ fn frame_rx_netdev_shape_from_kernel_source() {
         .attributes
         .contains(&Nl80211Attr::WiphyFreqOffset(250)));
     assert_eq!(Some(5220), event.frequency_mhz);
+    assert_eq!(Some(250), event.frequency_offset_khz);
     assert_eq!(Some(-47), event.signal_dbm);
     assert_eq!(Some(3), event.rx_mgmt_flags);
     assert_eq!(Some(0x4142_4344_4546_4748), event.rx_hw_timestamp);
     assert_eq!(Some(0x5152_5354_5556_5758), event.tx_hw_timestamp);
-    assert_eq!(None, event.cookie);
-    assert!(!event.acknowledged);
     assert_eq!(frame, event.frame);
 }
 
@@ -813,19 +805,18 @@ fn frame_rx_non_netdev_shape_from_kernel_source() {
         &raw,
     );
 
-    let Nl80211Event::FrameDetailed(event) = event else {
+    let Nl80211Event::FrameReceived(event) = event else {
         panic!("not a frame RX event")
     };
-    assert_eq!(
-        Some(Nl80211InterfaceId::Wdev(0x0102_0304_0506_0708)),
-        event.interface
-    );
+    assert_eq!(None, event.if_index);
+    assert_eq!(Some(0x0102_0304_0506_0708), event.wdev);
     assert!(!event
         .attributes
         .iter()
         .any(|attribute| matches!(attribute, Nl80211Attr::IfIndex(_))));
     assert!(event.attributes.contains(&Nl80211Attr::WiphyFreqOffset(0)));
     assert_eq!(Some(2437), event.frequency_mhz);
+    assert_eq!(Some(0), event.frequency_offset_khz);
     assert_eq!(None, event.signal_dbm);
     assert_eq!(None, event.rx_mgmt_flags);
     assert_eq!(None, event.rx_hw_timestamp);
@@ -874,22 +865,17 @@ fn frame_tx_status_netdev_shape_from_kernel_source() {
         &raw,
     );
 
-    let Nl80211Event::FrameTxStatusDetailed(event) = event else {
+    let Nl80211Event::FrameTxStatus(event) = event else {
         panic!("not a frame TX-status event")
     };
-    assert_eq!(
-        Some(Nl80211InterfaceId::Wdev(0x0102_0304_0506_0708)),
-        event.interface
-    );
+    assert_eq!(Some(0x1122_3344), event.if_index);
+    assert_eq!(Some(0x0102_0304_0506_0708), event.wdev);
     assert!(event
         .attributes
         .contains(&Nl80211Attr::IfIndex(0x1122_3344)));
     assert!(event
         .attributes
         .contains(&Nl80211Attr::Wdev(0x0102_0304_0506_0708)));
-    assert_eq!(None, event.frequency_mhz);
-    assert_eq!(None, event.signal_dbm);
-    assert_eq!(None, event.rx_mgmt_flags);
     assert_eq!(Some(0x6162_6364_6566_6768), event.cookie);
     assert!(event.acknowledged);
     assert_eq!(Some(0x7172_7374_7576_7778), event.tx_hw_timestamp);
@@ -929,13 +915,11 @@ fn frame_tx_status_non_netdev_shape_from_kernel_source() {
         &raw,
     );
 
-    let Nl80211Event::FrameTxStatusDetailed(event) = event else {
+    let Nl80211Event::FrameTxStatus(event) = event else {
         panic!("not a frame TX-status event")
     };
-    assert_eq!(
-        Some(Nl80211InterfaceId::Wdev(0x0102_0304_0506_0708)),
-        event.interface
-    );
+    assert_eq!(None, event.if_index);
+    assert_eq!(Some(0x0102_0304_0506_0708), event.wdev);
     assert!(!event
         .attributes
         .iter()

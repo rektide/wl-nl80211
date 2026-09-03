@@ -85,7 +85,8 @@ pub use self::element::{
 };
 pub use self::error::Nl80211Error;
 pub use self::event::{
-    Nl80211Event, Nl80211FrameEvent, Nl80211UnexpectedFrameEvent,
+    Nl80211Event, Nl80211FrameReceivedEvent, Nl80211FrameTxStatusEvent,
+    Nl80211UnexpectedFrameEvent,
 };
 pub use self::event_status::{Ieee80211ReasonCode, Ieee80211StatusCode};
 pub use self::ext_cap::{

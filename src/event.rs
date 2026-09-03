@@ -6,17 +6,33 @@ use netlink_packet_core::{NetlinkMessage, NetlinkPayload};
 use crate::event_status::{Ieee80211ReasonCode, Ieee80211StatusCode};
 use crate::{
     Ieee80211AssocRespFrame, Ieee80211AuthFrame, Nl80211Attr, Nl80211Command,
-    Nl80211CqmRssiEvent, Nl80211InterfaceId, Nl80211Message, Nl80211NanEvent,
+    Nl80211CqmRssiEvent, Nl80211Message, Nl80211NanEvent,
     Nl80211WowlanTriggersSupport, Nl80211WowlanWakeup,
 };
 
-/// Metadata accompanying an nl80211 management-frame event.
+/// A management frame received through `NL80211_CMD_FRAME`.
 #[derive(Debug, PartialEq, Eq, Clone)]
-pub struct Nl80211FrameEvent {
-    pub interface: Option<Nl80211InterfaceId>,
+pub struct Nl80211FrameReceivedEvent {
+    pub if_index: Option<u32>,
+    pub wdev: Option<u64>,
     pub frequency_mhz: Option<u32>,
+    /// Positive KHz remainder accompanying `frequency_mhz`.
+    pub frequency_offset_khz: Option<u32>,
     pub signal_dbm: Option<i32>,
     pub rx_mgmt_flags: Option<u32>,
+    pub tx_hw_timestamp: Option<u64>,
+    pub rx_hw_timestamp: Option<u64>,
+    pub frame: Vec<u8>,
+    /// Complete original attribute list, including the attributes represented
+    /// by the fields above, for forward compatibility.
+    pub attributes: Vec<Nl80211Attr>,
+}
+
+/// Transmission status for a management frame sent with `NL80211_CMD_FRAME`.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Nl80211FrameTxStatusEvent {
+    pub if_index: Option<u32>,
+    pub wdev: Option<u64>,
     pub cookie: Option<u64>,
     pub acknowledged: bool,
     pub tx_hw_timestamp: Option<u64>,
@@ -76,11 +92,11 @@ pub enum Nl80211Event {
     Disassociated {
         reason: Ieee80211ReasonCode,
     },
-    /// `NL80211_CMD_FRAME` event preserving frame metadata.
-    FrameDetailed(Nl80211FrameEvent),
+    /// `NL80211_CMD_FRAME` received-frame event preserving RX metadata.
+    FrameReceived(Nl80211FrameReceivedEvent),
     /// `NL80211_CMD_FRAME_TX_STATUS` event preserving correlation and status
     /// metadata.
-    FrameTxStatusDetailed(Nl80211FrameEvent),
+    FrameTxStatus(Nl80211FrameTxStatusEvent),
     /// `NL80211_CMD_CONTROL_PORT_FRAME` event: an EAPOL (802.1X control
     /// port) frame received over nl80211.
     ControlPortFrame {
@@ -160,19 +176,17 @@ impl Nl80211Event {
                                     .or(Some(Nl80211Event::Unmodeled(nl_msg)))
                             }
                             Nl80211Command::Frame => {
-                                Some(match parse_frame_event(&nl_msg) {
+                                Some(match parse_frame_received(&nl_msg) {
                                     Some(event) => {
-                                        Nl80211Event::FrameDetailed(event)
+                                        Nl80211Event::FrameReceived(event)
                                     }
                                     None => Nl80211Event::Unmodeled(nl_msg),
                                 })
                             }
                             Nl80211Command::FrameTxStatus => {
-                                Some(match parse_frame_event(&nl_msg) {
+                                Some(match parse_frame_tx_status(&nl_msg) {
                                     Some(event) => {
-                                        Nl80211Event::FrameTxStatusDetailed(
-                                            event,
-                                        )
+                                        Nl80211Event::FrameTxStatus(event)
                                     }
                                     None => Nl80211Event::Unmodeled(nl_msg),
                                 })
@@ -310,13 +324,63 @@ fn attr_frame(msg: &Nl80211Message) -> Option<Vec<u8>> {
     })
 }
 
-fn parse_frame_event(msg: &Nl80211Message) -> Option<Nl80211FrameEvent> {
+fn parse_frame_received(
+    msg: &Nl80211Message,
+) -> Option<Nl80211FrameReceivedEvent> {
     let frame = attr_frame(msg)?;
-    let mut event = Nl80211FrameEvent {
-        interface: None,
+    let mut event = Nl80211FrameReceivedEvent {
+        if_index: None,
+        wdev: None,
         frequency_mhz: None,
+        frequency_offset_khz: None,
         signal_dbm: None,
         rx_mgmt_flags: None,
+        tx_hw_timestamp: None,
+        rx_hw_timestamp: None,
+        frame,
+        attributes: msg.attributes.clone(),
+    };
+
+    for attr in &msg.attributes {
+        match attr {
+            Nl80211Attr::IfIndex(if_index) => {
+                event.if_index = Some(*if_index);
+            }
+            Nl80211Attr::Wdev(wdev) => {
+                event.wdev = Some(*wdev);
+            }
+            Nl80211Attr::WiphyFreq(frequency) => {
+                event.frequency_mhz = Some(*frequency);
+            }
+            Nl80211Attr::WiphyFreqOffset(offset) => {
+                event.frequency_offset_khz = Some(*offset);
+            }
+            Nl80211Attr::RxSignalDbm(signal) => {
+                event.signal_dbm = Some(*signal)
+            }
+            Nl80211Attr::RxMgmtFlags(flags) => {
+                event.rx_mgmt_flags = Some(*flags)
+            }
+            Nl80211Attr::TxHwTimestamp(timestamp) => {
+                event.tx_hw_timestamp = Some(*timestamp);
+            }
+            Nl80211Attr::RxHwTimestamp(timestamp) => {
+                event.rx_hw_timestamp = Some(*timestamp);
+            }
+            _ => {}
+        }
+    }
+
+    Some(event)
+}
+
+fn parse_frame_tx_status(
+    msg: &Nl80211Message,
+) -> Option<Nl80211FrameTxStatusEvent> {
+    let frame = attr_frame(msg)?;
+    let mut event = Nl80211FrameTxStatusEvent {
+        if_index: None,
+        wdev: None,
         cookie: None,
         acknowledged: false,
         tx_hw_timestamp: None,
@@ -327,21 +391,8 @@ fn parse_frame_event(msg: &Nl80211Message) -> Option<Nl80211FrameEvent> {
 
     for attr in &msg.attributes {
         match attr {
-            Nl80211Attr::IfIndex(if_index) => {
-                event.interface = Some(Nl80211InterfaceId::IfIndex(*if_index));
-            }
-            Nl80211Attr::Wdev(wdev) => {
-                event.interface = Some(Nl80211InterfaceId::Wdev(*wdev));
-            }
-            Nl80211Attr::WiphyFreq(frequency) => {
-                event.frequency_mhz = Some(*frequency);
-            }
-            Nl80211Attr::RxSignalDbm(signal) => {
-                event.signal_dbm = Some(*signal)
-            }
-            Nl80211Attr::RxMgmtFlags(flags) => {
-                event.rx_mgmt_flags = Some(*flags)
-            }
+            Nl80211Attr::IfIndex(if_index) => event.if_index = Some(*if_index),
+            Nl80211Attr::Wdev(wdev) => event.wdev = Some(*wdev),
             Nl80211Attr::Cookie(cookie) => event.cookie = Some(*cookie),
             Nl80211Attr::Ack => event.acknowledged = true,
             Nl80211Attr::TxHwTimestamp(timestamp) => {
