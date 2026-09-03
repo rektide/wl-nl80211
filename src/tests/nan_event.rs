@@ -255,14 +255,14 @@ fn nan_channel_evacuation_from_kernel_source() {
         0x08, 0x00, 0x9f, 0x00, 0x03, 0x00, 0x00, 0x00, 0x08, 0x00, 0xa0, 0x00,
         0x5a, 0x14, 0x00, 0x00,
     ];
-    let channel = vec![
+    let channel_attributes = vec![
         Nl80211Attr::WiphyFreq(5220),
         Nl80211Attr::WiphyFreqOffset(0),
         Nl80211Attr::ChannelWidth(Nl80211ChannelWidth::Mhz(80)),
         Nl80211Attr::CenterFreq1(5210),
     ];
     let mut attributes = source();
-    attributes.push(Nl80211Attr::NanChannel(channel.clone()));
+    attributes.push(Nl80211Attr::NanChannel(channel_attributes.clone()));
     let event = assert_event_fixture(
         Nl80211Message {
             cmd: Nl80211Command::NanChannelEvac,
@@ -271,11 +271,19 @@ fn nan_channel_evacuation_from_kernel_source() {
         &raw,
     );
 
-    assert!(matches!(
-        event,
-        Nl80211Event::Nan(Nl80211NanEvent::ChannelEvac(event))
-            if event.channel == channel
-    ));
+    let Nl80211Event::Nan(Nl80211NanEvent::ChannelEvac(event)) = event else {
+        panic!("not a NAN channel-evacuation event")
+    };
+    assert_eq!(event.channel.frequency_mhz, 5220);
+    assert_eq!(event.channel.frequency_offset_khz, Some(0));
+    assert_eq!(
+        event.channel.channel_width,
+        Some(Nl80211ChannelWidth::Mhz(80))
+    );
+    assert_eq!(event.channel.center_frequency1_mhz, Some(5210));
+    assert_eq!(event.channel.entry, None);
+    assert_eq!(event.channel.rx_nss, None);
+    assert_eq!(event.channel.to_attrs(), channel_attributes);
 }
 
 #[test]

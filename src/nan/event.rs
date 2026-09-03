@@ -3,8 +3,8 @@
 use crate::{Nl80211Attr, Nl80211Command, Nl80211Message};
 
 use super::{
-    Nl80211NanFunctionAttr, Nl80211NanFunctionTerminationReason,
-    Nl80211NanMatchAttr,
+    Nl80211NanChannel, Nl80211NanFunctionAttr,
+    Nl80211NanFunctionTerminationReason, Nl80211NanMatchAttr,
 };
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -51,7 +51,9 @@ pub struct Nl80211NanUlwUpdateEvent {
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Nl80211NanChannelEvacEvent {
     pub source: Nl80211NanEventSource,
-    pub channel: Vec<Nl80211Attr>,
+    /// Evacuated chandef. Kernel events omit schedule-only `entry` and
+    /// `rx_nss`; the complete original children remain in `message`.
+    pub channel: Nl80211NanChannel,
     pub message: Nl80211Message,
 }
 
@@ -157,10 +159,16 @@ impl Nl80211NanEvent {
                 }))
             }
             Nl80211Command::NanChannelEvac => {
-                let Some(channel) = find(&message, |attr| match attr {
-                    Nl80211Attr::NanChannel(value) => Some(value.clone()),
-                    _ => None,
-                }) else {
+                let Some(channel_attributes) =
+                    find(&message, |attr| match attr {
+                        Nl80211Attr::NanChannel(value) => Some(value.clone()),
+                        _ => None,
+                    })
+                else {
+                    return Err(message);
+                };
+                let Ok(channel) = Nl80211NanChannel::parse(&channel_attributes)
+                else {
                     return Err(message);
                 };
                 Ok(Self::ChannelEvac(Nl80211NanChannelEvacEvent {

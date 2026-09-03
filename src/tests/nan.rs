@@ -467,7 +467,9 @@ fn every_nan_event_exposes_typed_payload_and_retains_message() {
     assert!(matches!(
         event,
         Nl80211Event::Nan(Nl80211NanEvent::ChannelEvac(event))
-            if event.channel == vec![Nl80211Attr::WiphyFreq(5240)]
+            if event.channel.frequency_mhz == 5240
+                && event.channel.entry.is_none()
+                && event.channel.rx_nss.is_none()
     ));
 
     let mut attributes = source.clone();
@@ -527,6 +529,19 @@ fn malformed_nan_event_payload_falls_back_to_unmodeled() {
             matches!(event, Nl80211Event::Unmodeled(message) if message.cmd == cmd)
         );
     }
+
+    let message = Nl80211Message {
+        cmd: Nl80211Command::NanChannelEvac,
+        attributes: vec![
+            Nl80211Attr::Wiphy(2),
+            Nl80211Attr::Wdev(9),
+            Nl80211Attr::NanChannel(vec![Nl80211Attr::ChannelWidth(
+                Nl80211ChannelWidth::Mhz(20),
+            )]),
+        ],
+    };
+    let event = parse_event(message.clone());
+    assert_eq!(event, Nl80211Event::Unmodeled(message));
 }
 
 #[test]

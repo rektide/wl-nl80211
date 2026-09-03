@@ -9,6 +9,10 @@
    `FrameTxStatus(Nl80211FrameTxStatusEvent)` variants carrying complete
    IFINDEX/WDEV identity and command-specific metadata; retain unmodeled
    unsolicited messages intact.
+ - Replace the opaque raw-attribute interface on `Nl80211NanChannel` with
+   named fields and `parse`/`to_attrs`, and replace the raw channel vector in
+   `Nl80211NanChannelEvacEvent` with that shared view; the complete event
+   message remains available for lossless inspection.
 
 ### New features
  - Add typed modern and legacy NAN capabilities, configuration, discovery
@@ -24,10 +28,15 @@
  - Add a typed NAN capability view over the wiphy-reported
    `NL80211_ATTR_NAN_CAPABILITIES` children, with fixed-width HT/VHT/HE PHY
    blobs and lossless retention of unknown children.
+ - Add a named-field NAN channel view shared by schedule requests and
+   chandef-only evacuation events, with canonical attribute conversion and
+   unknown-child retention.
 
 ### Bug fixes
  - Type blob-less NAN ULW updates as notifications that the device now
    publishes no ULW, rather than falling back to an unmodeled event.
+ - Accept and expose `NL80211_ATTR_WIPHY_CHANNEL_TYPE` in NAN channel views,
+   including the value emitted for 20/40 MHz channel evacuation.
  - Preserve kernel no-flag nested encoding for legacy NAN function/match and
    PHY capability attributes.
  - Retain malformed or future unsolicited events instead of silently dropping

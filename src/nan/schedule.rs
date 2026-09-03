@@ -7,19 +7,44 @@ use netlink_packet_core::{
     Parseable, NLA_F_NESTED,
 };
 
-use crate::{Nl80211Attr, Nl80211ChannelWidth};
+use crate::{Nl80211Attr, Nl80211ChannelWidth, Nl80211HtWiphyChannelType};
 
 use super::{exact, parse_nlas};
 
 pub const NAN_SCHED_NOT_AVAILABLE: u8 = 0xff;
 
-/// A checked NAN channel definition carried by repeated `NAN_CHANNEL` attrs.
+/// Typed view over the children of a repeated `NL80211_ATTR_NAN_CHANNEL`.
+///
+/// Schedule requests require [`Self::entry`] and [`Self::rx_nss`]. A
+/// `NL80211_CMD_NAN_CHANNEL_EVAC` event carries only the channel-definition
+/// fields, so those NAN-specific fields are optional in the shared view.
+/// Wi-Fi Aware interpretation of the opaque channel entry remains outside this
+/// transport type.
 #[derive(Debug, PartialEq, Eq, Clone)]
+#[non_exhaustive]
 pub struct Nl80211NanChannel {
-    attributes: Vec<Nl80211Attr>,
+    /// `NL80211_ATTR_WIPHY_FREQ`, the required control frequency in MHz.
+    pub frequency_mhz: u32,
+    /// `NL80211_ATTR_WIPHY_FREQ_OFFSET`, in kHz.
+    pub frequency_offset_khz: Option<u32>,
+    /// Optional legacy HT channel-definition form.
+    pub channel_type: Option<Nl80211HtWiphyChannelType>,
+    /// `NL80211_ATTR_CHANNEL_WIDTH`, when explicitly present.
+    pub channel_width: Option<Nl80211ChannelWidth>,
+    /// `NL80211_ATTR_CENTER_FREQ1`, in MHz.
+    pub center_frequency1_mhz: Option<u32>,
+    /// `NL80211_ATTR_CENTER_FREQ2`, in MHz.
+    pub center_frequency2_mhz: Option<u32>,
+    /// Opaque six-byte Wi-Fi Aware Channel Entry used by schedules.
+    pub entry: Option<[u8; 6]>,
+    /// Raw RX spatial-stream count used by schedules.
+    pub rx_nss: Option<u8>,
+    /// Future and currently unmodeled channel-definition children.
+    pub other: Vec<Nl80211Attr>,
 }
 
 impl Nl80211NanChannel {
+    /// Construct a complete channel for a local or peer schedule.
     pub fn new(
         frequency_mhz: u32,
         width: Nl80211ChannelWidth,
@@ -27,57 +52,127 @@ impl Nl80211NanChannel {
         rx_nss: NonZeroU8,
     ) -> Self {
         Self {
-            attributes: vec![
-                Nl80211Attr::WiphyFreq(frequency_mhz),
-                Nl80211Attr::ChannelWidth(width),
-                Nl80211Attr::NanChannelEntry(channel_entry),
-                Nl80211Attr::NanRxNss(rx_nss.get()),
-            ],
+            frequency_mhz,
+            frequency_offset_khz: None,
+            channel_type: None,
+            channel_width: Some(width),
+            center_frequency1_mhz: None,
+            center_frequency2_mhz: None,
+            entry: Some(channel_entry),
+            rx_nss: Some(rx_nss.get()),
+            other: Vec::new(),
         }
     }
 
     pub fn center_frequency1(mut self, frequency_mhz: u32) -> Self {
-        self.attributes
-            .push(Nl80211Attr::CenterFreq1(frequency_mhz));
+        self.center_frequency1_mhz = Some(frequency_mhz);
         self
     }
 
     pub fn center_frequency2(mut self, frequency_mhz: u32) -> Self {
-        self.attributes
-            .push(Nl80211Attr::CenterFreq2(frequency_mhz));
+        self.center_frequency2_mhz = Some(frequency_mhz);
         self
     }
 
-    /// Accept a decoded channel while rejecting known attributes that are not
-    /// valid channel-definition children. Unknown attributes remain lossless.
-    pub fn try_from_raw_attributes(
-        attributes: Vec<Nl80211Attr>,
-    ) -> Result<Self, &'static str> {
-        if attributes.iter().all(|attr| {
-            matches!(
-                attr,
-                Nl80211Attr::WiphyFreq(_)
-                    | Nl80211Attr::WiphyFreqOffset(_)
-                    | Nl80211Attr::ChannelWidth(_)
-                    | Nl80211Attr::CenterFreq1(_)
-                    | Nl80211Attr::CenterFreq2(_)
-                    | Nl80211Attr::NanChannelEntry(_)
-                    | Nl80211Attr::NanRxNss(_)
-                    | Nl80211Attr::Other(_)
-            )
-        }) {
-            Ok(Self { attributes })
-        } else {
-            Err("NAN channel contains an attribute unrelated to a channel definition")
+    /// Decode parsed channel children into the typed view.
+    ///
+    /// Known duplicates resolve last-wins. The pinned kernel does not repeat
+    /// channel children; rejecting duplicates can be added later as an
+    /// optional strict mode without changing this default ABI view.
+    pub fn parse(attributes: &[Nl80211Attr]) -> Result<Self, DecodeError> {
+        let mut frequency_mhz = None;
+        let mut view = Self {
+            frequency_mhz: 0,
+            frequency_offset_khz: None,
+            channel_type: None,
+            channel_width: None,
+            center_frequency1_mhz: None,
+            center_frequency2_mhz: None,
+            entry: None,
+            rx_nss: None,
+            other: Vec::new(),
+        };
+        for attr in attributes {
+            match attr {
+                Nl80211Attr::WiphyFreq(value) => frequency_mhz = Some(*value),
+                Nl80211Attr::WiphyFreqOffset(value) => {
+                    view.frequency_offset_khz = Some(*value);
+                }
+                Nl80211Attr::WiphyChannelType(value) => {
+                    view.channel_type = Some(*value);
+                }
+                Nl80211Attr::ChannelWidth(value) => {
+                    view.channel_width = Some(*value);
+                }
+                Nl80211Attr::CenterFreq1(value) => {
+                    view.center_frequency1_mhz = Some(*value);
+                }
+                Nl80211Attr::CenterFreq2(value) => {
+                    view.center_frequency2_mhz = Some(*value);
+                }
+                Nl80211Attr::NanChannelEntry(value) => {
+                    view.entry = Some(*value);
+                }
+                Nl80211Attr::NanRxNss(value) => view.rx_nss = Some(*value),
+                _ => view.other.push(attr.clone()),
+            }
         }
+        view.frequency_mhz = frequency_mhz.ok_or_else(|| {
+            DecodeError::from(
+                "Invalid NAN channel: missing required WIPHY_FREQ child",
+            )
+        })?;
+        Ok(view)
     }
 
-    pub fn into_attributes(self) -> Vec<Nl80211Attr> {
-        self.attributes
+    /// Re-encode this view as `NL80211_ATTR_NAN_CHANNEL` children.
+    ///
+    /// The order is a crate convention, not a request-side kernel requirement:
+    /// modelled generic chandef fields follow `nl80211_send_chandef()`, retained
+    /// children follow in their relative order, then the NAN schedule fields.
+    pub fn to_attrs(&self) -> Vec<Nl80211Attr> {
+        let mut attributes = vec![Nl80211Attr::WiphyFreq(self.frequency_mhz)];
+        if let Some(value) = self.frequency_offset_khz {
+            attributes.push(Nl80211Attr::WiphyFreqOffset(value));
+        }
+        if let Some(value) = self.channel_type {
+            attributes.push(Nl80211Attr::WiphyChannelType(value));
+        }
+        if let Some(value) = self.channel_width {
+            attributes.push(Nl80211Attr::ChannelWidth(value));
+        }
+        if let Some(value) = self.center_frequency1_mhz {
+            attributes.push(Nl80211Attr::CenterFreq1(value));
+        }
+        if let Some(value) = self.center_frequency2_mhz {
+            attributes.push(Nl80211Attr::CenterFreq2(value));
+        }
+        attributes.extend(self.other.iter().cloned());
+        if let Some(value) = self.entry {
+            attributes.push(Nl80211Attr::NanChannelEntry(value));
+        }
+        if let Some(value) = self.rx_nss {
+            attributes.push(Nl80211Attr::NanRxNss(value));
+        }
+        attributes
     }
 
-    pub fn attributes(&self) -> &[Nl80211Attr] {
-        &self.attributes
+    fn validate_for_schedule(&self) -> Result<(), &'static str> {
+        if self.entry.is_none() {
+            return Err("a NAN schedule channel requires a channel entry");
+        }
+        if !matches!(self.rx_nss, Some(value) if value != 0) {
+            return Err("a NAN schedule channel requires a nonzero RX NSS");
+        }
+        Ok(())
+    }
+}
+
+impl TryFrom<Vec<Nl80211Attr>> for Nl80211NanChannel {
+    type Error = DecodeError;
+
+    fn try_from(attributes: Vec<Nl80211Attr>) -> Result<Self, Self::Error> {
+        Self::parse(&attributes)
     }
 }
 
@@ -218,6 +313,9 @@ impl Nl80211NanLocalSchedule {
             );
         }
         validate_slots(&time_slots, channels.len())?;
+        for channel in &channels {
+            channel.validate_for_schedule()?;
+        }
         Ok(Self {
             time_slots,
             channels,
@@ -246,7 +344,7 @@ impl Nl80211NanLocalSchedule {
         attrs.extend(
             self.channels
                 .into_iter()
-                .map(|c| Nl80211Attr::NanChannel(c.into_attributes())),
+                .map(|channel| Nl80211Attr::NanChannel(channel.to_attrs())),
         );
         if let Some(v) = self.availability {
             attrs.push(Nl80211Attr::NanAvailability(v));
@@ -298,6 +396,9 @@ impl Nl80211NanPeerSchedule {
         }
         if maps.is_empty() || maps.len() > 2 {
             return Err("a full peer schedule requires one or two maps");
+        }
+        for channel in &channels {
+            channel.validate_for_schedule()?;
         }
         let mut map_ids = HashSet::new();
         let mut referenced_channels = vec![false; channels.len()];
@@ -356,7 +457,7 @@ impl Nl80211NanPeerSchedule {
             attrs.extend(
                 channels
                     .into_iter()
-                    .map(|c| Nl80211Attr::NanChannel(c.into_attributes())),
+                    .map(|channel| Nl80211Attr::NanChannel(channel.to_attrs())),
             );
             attrs.push(Nl80211Attr::NanPeerMaps(maps));
         }

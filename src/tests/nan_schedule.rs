@@ -53,6 +53,18 @@ fn peer_maps() -> Vec<Nl80211NanPeerMap> {
     ]
 }
 
+fn full_schedule_channel_children() -> Vec<Nl80211Attr> {
+    vec![
+        Nl80211Attr::WiphyFreq(2437),
+        Nl80211Attr::WiphyChannelType(Nl80211HtWiphyChannelType::Ht20),
+        Nl80211Attr::ChannelWidth(Nl80211ChannelWidth::Mhz(20)),
+        Nl80211Attr::CenterFreq1(2437),
+        Nl80211Attr::Other(DefaultNla::new(500, vec![0xde, 0xad, 0xbe])),
+        Nl80211Attr::NanChannelEntry(CHANNEL_ENTRY_0),
+        Nl80211Attr::NanRxNss(1),
+    ]
+}
+
 #[test]
 fn nan_full_schedule_channel_children() {
     // Provenance: include/uapi/linux/nl80211.h:3071-3103 and
@@ -69,15 +81,7 @@ fn nan_full_schedule_channel_children() {
         0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x00, 0x00, 0x05, 0x00, 0x62, 0x01,
         0x01, 0x00, 0x00, 0x00,
     ];
-    let expected = Nl80211Attr::NanChannel(vec![
-        Nl80211Attr::WiphyFreq(2437),
-        Nl80211Attr::WiphyChannelType(Nl80211HtWiphyChannelType::Ht20),
-        Nl80211Attr::ChannelWidth(Nl80211ChannelWidth::Mhz(20)),
-        Nl80211Attr::CenterFreq1(2437),
-        Nl80211Attr::Other(DefaultNla::new(500, vec![0xde, 0xad, 0xbe])),
-        Nl80211Attr::NanChannelEntry(CHANNEL_ENTRY_0),
-        Nl80211Attr::NanRxNss(1),
-    ]);
+    let expected = Nl80211Attr::NanChannel(full_schedule_channel_children());
 
     assert_attributes_fixture(vec![expected], &raw);
 }
@@ -274,4 +278,115 @@ fn nan_full_peer_schedule_with_two_channels_and_maps() {
         .attributes();
 
     assert_attributes_fixture(expected, &raw);
+}
+
+#[test]
+fn nan_channel_view_parses_pinned_full_channel() {
+    let attrs = full_schedule_channel_children();
+    let view = Nl80211NanChannel::parse(&attrs).unwrap();
+
+    assert_eq!(view.frequency_mhz, 2437);
+    assert_eq!(view.frequency_offset_khz, None);
+    assert_eq!(view.channel_type, Some(Nl80211HtWiphyChannelType::Ht20));
+    assert_eq!(view.channel_width, Some(Nl80211ChannelWidth::Mhz(20)));
+    assert_eq!(view.center_frequency1_mhz, Some(2437));
+    assert_eq!(view.center_frequency2_mhz, None);
+    assert_eq!(view.entry, Some(CHANNEL_ENTRY_0));
+    assert_eq!(view.rx_nss, Some(1));
+    assert_eq!(
+        view.other,
+        vec![Nl80211Attr::Other(DefaultNla::new(
+            500,
+            vec![0xde, 0xad, 0xbe]
+        ))]
+    );
+    assert_eq!(view.to_attrs(), attrs);
+    assert_eq!(Nl80211NanChannel::try_from(attrs).unwrap(), view);
+}
+
+#[test]
+fn nan_channel_view_last_duplicate_wins() {
+    // The pinned kernel never repeats these children. This fixes the default
+    // behavior for crafted input while leaving hard errors to a future strict
+    // mode.
+    let view = Nl80211NanChannel::parse(&[
+        Nl80211Attr::WiphyFreq(2412),
+        Nl80211Attr::ChannelWidth(Nl80211ChannelWidth::Mhz(20)),
+        Nl80211Attr::NanRxNss(1),
+        Nl80211Attr::WiphyFreq(2437),
+        Nl80211Attr::ChannelWidth(Nl80211ChannelWidth::Mhz(40)),
+        Nl80211Attr::NanRxNss(2),
+    ])
+    .unwrap();
+
+    assert_eq!(view.frequency_mhz, 2437);
+    assert_eq!(view.channel_width, Some(Nl80211ChannelWidth::Mhz(40)));
+    assert_eq!(view.rx_nss, Some(2));
+}
+
+#[test]
+fn nan_channel_view_uses_canonical_attribute_order() {
+    // Request parsing is order-insensitive. The view follows the crate's
+    // documented convention: generic chandef fields precede NAN fields.
+    let channel = Nl80211NanChannel::new(
+        5220,
+        Nl80211ChannelWidth::Mhz(80),
+        CHANNEL_ENTRY_1,
+        NonZeroU8::new(2).unwrap(),
+    )
+    .center_frequency1(5210)
+    .center_frequency2(5290);
+    let attrs = channel.to_attrs();
+
+    assert_eq!(
+        attrs,
+        vec![
+            Nl80211Attr::WiphyFreq(5220),
+            Nl80211Attr::ChannelWidth(Nl80211ChannelWidth::Mhz(80)),
+            Nl80211Attr::CenterFreq1(5210),
+            Nl80211Attr::CenterFreq2(5290),
+            Nl80211Attr::NanChannelEntry(CHANNEL_ENTRY_1),
+            Nl80211Attr::NanRxNss(2),
+        ]
+    );
+    assert_eq!(Nl80211NanChannel::parse(&attrs).unwrap(), channel);
+}
+
+#[test]
+fn nan_channel_view_and_schedule_context_reject_invalid_structure() {
+    assert!(Nl80211NanChannel::parse(&[Nl80211Attr::NanRxNss(1)]).is_err());
+
+    let missing_entry = Nl80211NanChannel::parse(&[
+        Nl80211Attr::WiphyFreq(2437),
+        Nl80211Attr::NanRxNss(1),
+    ])
+    .unwrap();
+    let missing_rx_nss = Nl80211NanChannel::parse(&[
+        Nl80211Attr::WiphyFreq(2437),
+        Nl80211Attr::NanChannelEntry(CHANNEL_ENTRY_0),
+    ])
+    .unwrap();
+    let zero_rx_nss = Nl80211NanChannel::parse(&[
+        Nl80211Attr::WiphyFreq(2437),
+        Nl80211Attr::NanChannelEntry(CHANNEL_ENTRY_0),
+        Nl80211Attr::NanRxNss(0),
+    ])
+    .unwrap();
+
+    for channel in [missing_entry, missing_rx_nss, zero_rx_nss] {
+        assert!(Nl80211NanLocalSchedule::new(
+            [0; 32],
+            vec![channel.clone()],
+            vec![0x12, 0x00, 0x00],
+            false,
+        )
+        .is_err());
+        assert!(Nl80211NanPeerSchedule::new(PEER, 1)
+            .full_schedule(
+                1,
+                vec![channel],
+                vec![Nl80211NanPeerMap::new(1, 1, [0; 32]).unwrap()],
+            )
+            .is_err());
+    }
 }
