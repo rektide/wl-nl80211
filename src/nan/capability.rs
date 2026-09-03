@@ -224,6 +224,7 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>>
 /// Pure ABI decoding: field values stay raw bit patterns, no Wi-Fi Aware
 /// semantics are interpreted.
 #[derive(Debug, PartialEq, Eq, Clone)]
+#[non_exhaustive]
 pub struct Nl80211NanCapabilities {
     /// Flag child `CONFIGURABLE_SYNC` (1); absent on the wire means `false`.
     pub configurable_sync: bool,
@@ -257,6 +258,7 @@ pub struct Nl80211NanCapabilities {
 /// kernel copies onto the wire (`struct cfg80211_nan_phy_cap`,
 /// include/net/cfg80211.h:374-392).
 #[derive(Debug, PartialEq, Eq, Clone)]
+#[non_exhaustive]
 pub struct Nl80211NanPhyCapabilities {
     /// `HT_MCS_SET` (1), the 16-byte HT MCS mask.
     pub ht_mcs_set: [u8; 16],
