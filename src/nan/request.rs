@@ -61,8 +61,15 @@ impl Nl80211NanStart {
     }
 }
 
-/// Structurally valid `CHANGE_NAN_CONFIG` attributes. Construction always
-/// supplies at least one of master preference or bands, as required by UAPI.
+/// Structurally valid `CHANGE_NAN_CONFIG` attributes, always including `WDEV`.
+/// The UAPI says at least one of `NAN_MASTER_PREF` or `BANDS` is required
+/// (include/uapi/linux/nl80211.h:1116-1127, torvalds 66498c75b4f8), but the
+/// implementation also accepts `NAN_CONFIG` alone: `nl80211_parse_nan_conf()`
+/// marks that nest as changed and `nl80211_nan_change_config()` rejects only a
+/// request with no change flags (net/wireless/nl80211.c:16543-16593,
+/// 17066-17088). This builder conservatively starts with master preference or
+/// bands; callers needing the implementation-accepted config-only form can use
+/// [`Nl80211NanHandle::raw`](super::Nl80211NanHandle::raw).
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Nl80211NanChangeConfig {
     wdev: u64,

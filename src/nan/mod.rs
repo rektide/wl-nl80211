@@ -8,6 +8,15 @@
 //! fail with `EOPNOTSUPP`; discovery frames are exchanged with the generic
 //! nl80211 frame API instead. The legacy function API remains available for
 //! devices that offload the discovery engine.
+//!
+//! NAN Availability and Unaligned Schedule (ULW) values remain opaque here.
+//! For these blobs, checked request builders enforce only cfg80211's own
+//! `nl80211_policy`: `NAN_AVAIL_BLOB` and `NAN_ULW` call
+//! `validate_nan_avail_blob()` and
+//! `validate_nan_ulw()` (net/wireless/nl80211.c:336-424,1084-1089, torvalds
+//! 66498c75b4f8), which check attribute IDs, declared lengths, completeness,
+//! and the accepted ULW lengths. Wi-Fi Aware field grammar and interpretation
+//! belong in `nan-rs`, not this Linux ABI transport.
 
 mod capability;
 mod config;
