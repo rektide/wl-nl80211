@@ -140,6 +140,10 @@ impl Nl80211FrameRequest {
     /// On success the kernel replies with a message carrying the
     /// `NL80211_ATTR_COOKIE` identifying the transmitted frame, which can be
     /// matched against the later `NL80211_CMD_FRAME_TX_STATUS` event.
+    /// That status is MLME multicast (Linux df290809, nl80211.c:22036-22115),
+    /// not registration-socket unicast. Subscribe to MLME before transmitting
+    /// if status is required: a plain `new_connection()` receiver is not
+    /// subscribed. The request cookie provides correlation, not exclusivity.
     pub async fn execute(
         self,
     ) -> impl TryStream<Ok = GenlMessage<Nl80211Message>, Error = Nl80211Error>

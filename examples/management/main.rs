@@ -1,13 +1,22 @@
 // SPDX-License-Identifier: MIT
 
 mod filter;
+mod fixture;
+#[cfg(any(feature = "tokio_socket", test))]
+mod lifecycle;
+#[cfg(feature = "tokio_socket")]
+mod live;
+mod output;
 mod record;
+mod replay;
+#[cfg(test)]
+mod tests;
 
 use clap::{Args, Parser, Subcommand};
 use filter::{Filter, Interface, Preset};
-use record::{Limits, U64};
+use record::{Delivery, Limits, U64};
 
-#[derive(Parser)]
+#[derive(Debug, Parser)]
 #[command(
     about = "Bounded raw nl80211 management observation and socket-free replay",
     long_about = "Raw nl80211 management observation, NOT monitor/radiotap or ath11k WMI capture. No RF TX, timestamp enablement, scanning or clock writes. Raw frames, MACs, SSIDs and boot identity may be sensitive: redact before sharing. Replay/help/fixtures never register frames."
@@ -17,10 +26,10 @@ struct Cli {
     command: Command,
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 enum Command {
-    /// Explicit receive registration; requires an operator-verified unclaimed
-    /// filter.
+    /// MLME-only by default; registered RX requires an exclusive test
+    /// interface.
     Capture(Capture),
     /// Validate recording lifecycle and re-decode raw evidence without netlink
     /// I/O.
@@ -37,10 +46,12 @@ enum Command {
     },
 }
 
-#[derive(Args)]
+#[derive(Debug, Args)]
 #[command(group(clap::ArgGroup::new("identity").args(["if_index", "wdev"]).required(true)),
     group(clap::ArgGroup::new("filter").args(["preset", "match_hex"]).required(true)))]
 struct Capture {
+    #[arg(long, value_enum, default_value = "mlme")]
+    delivery: Delivery,
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
     if_index: Option<u32>,
     #[arg(long, value_parser = parse_u64)]
@@ -59,11 +70,12 @@ struct Capture {
     max_events: u32,
     #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..=30))]
     registration_timeout_secs: u32,
-    /// Assert no overlapping registration exists. The kernel can modify an
-    /// existing registration if multicast settings differ; ACK is not proof
-    /// of ownership. Do not stop/bypass wpad to obtain a filter here.
-    #[arg(long, required = true)]
-    confirm_filter_unclaimed: bool,
+    /// Required for registered-rx: assert an exclusive/disposable test
+    /// interface with no wpad/supplicant or other overlapping
+    /// registrations. ACK does not prove ownership; the kernel can mutate
+    /// an existing multicast setting.
+    #[arg(long, required_if_eq("delivery", "registered-rx"))]
+    confirm_exclusive_test_interface: bool,
     /// '-' is stdout; a path is created exclusively with mode 0600.
     #[arg(long, default_value = "-")]
     output: String,
@@ -126,13 +138,37 @@ use anyhow::Context;
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    // The replay/record engine is added in the next coherent implementation
-    // stage. Parsing help never initializes a runtime or opens any socket.
-    match cli.command {
-        Command::Capture(args) => {
-            let _ = (args.filter()?, args.limits());
-            anyhow::bail!("capture engine not installed yet")
+    // Help exits before runtime/file/clock/socket operations.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(async {
+        match cli.command {
+            Command::Fixture { output } => {
+                let mut writer = output::open(&output).await?;
+                for record in fixture::records()? { output::write(&mut writer, &record).await?; }
+                output::flush(&mut writer).await
+            }
+            Command::Replay { input, output } => {
+                let input = tokio::time::timeout(output::IO_TIMEOUT, tokio::fs::File::open(input)).await.context("replay input open timeout")??;
+                let mut writer = output::open(&output).await?;
+                replay::run(tokio::io::BufReader::new(input), &mut writer).await?;
+                output::flush(&mut writer).await
+            }
+            Command::Capture(args) => {
+                let filter = args.filter()?;
+                let limits = args.limits();
+                limits.validate()?;
+                #[cfg(feature = "tokio_socket")]
+                { live::run(args, filter, limits).await }
+                #[cfg(not(feature = "tokio_socket"))]
+                { let _ = filter; anyhow::bail!("capture requires tokio_socket; replay/fixture/help remain offline") }
+            }
         }
-        _ => anyhow::bail!("offline engine not installed yet"),
-    }
+    });
+    // OS-backed Tokio file/stdout writes cannot be forcibly cancelled. Bound
+    // shutdown as well; an output failure can leave an incomplete recording.
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    result
 }

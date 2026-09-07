@@ -33,6 +33,12 @@ pub struct Nl80211FrameReceivedEvent {
 }
 
 /// Transmission status for a management frame sent with `NL80211_CMD_FRAME`.
+///
+/// The pinned kernel emits this on MLME multicast and suppresses zero-cookie
+/// status (Linux df290809, nl80211.c:22036-22115). Subscribe before
+/// transmitting if status is required; the transmit reply's cookie supplies
+/// correlation. A plain `new_connection()` does not join MLME. This is distinct
+/// from registered RX's socket-unicast and NAN/PMSR owner-unicast delivery.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Nl80211FrameTxStatusEvent {
     pub if_index: Option<u32>,

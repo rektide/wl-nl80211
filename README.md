@@ -79,6 +79,53 @@ does not register frames. Registered RX frames require the same socket to stay
 open and its unsolicited receiver to be drained; MLME multicast alone does
 not provide them.
 
+Management `FRAME_TX_STATUS`, by contrast, is **MLME multicast** in the pinned
+kernel, with zero-cookie status suppressed. Subscribe before transmitting if
+your application expects status; correlate using the cookie from the transmit
+request reply. A plain `new_connection()` receiver is not subscribed. This
+does not imply all-radio TX visibility or a complete frame exchange.
+
+### Bounded raw management recording
+
+The `management` example records source-tagged, versioned JSONL with raw
+generic-netlink attribute payloads, complete delivered frame bytes, optional
+device timestamps, and separately named **CLOCK_MONOTONIC_RAW** application
+observation time. Full-width times, cookies and WDEVs use decimal strings.
+These are not radio/host cross-timestamps, UTC, or decoded FTM TOD/TOA values.
+
+Safe, socket-free entry points:
+
+```sh
+cargo run --example management -- --help
+cargo run --example management -- fixture --output sample.jsonl
+cargo run --example management -- replay --input sample.jsonl
+```
+
+The fixture is synthetic/source-derived, not a radio capture or valid FTM
+exchange. Replay retains each original record alongside a fresh interpretation;
+it rejects malformed/incomplete recording lifecycles instead of silently
+discarding raw decode failures. File outputs are create-new with mode 0600;
+existing recordings are never silently overwritten. Stdout is `--output -`.
+**Raw frames, MACs, SSIDs, boot IDs and interface identities may be sensitive.**
+
+For operator-selected live observation, `capture --if-index IFINDEX --preset
+ftm-response` defaults to **MLME-only membership**, without REGISTER_FRAME. It
+can observe matching nonzero-cookie TX statuses emitted on that group,
+potentially including other applications' transmissions—not all-radio traffic.
+IFINDEX/WDEV and a preset or explicit nonempty type/body-prefix filter are
+required. Duration, setup timeout, event count, queue and output waits are
+bounded. No RF TX, timestamp enablement, scan, interface or clock change occurs.
+
+`--delivery registered-rx` is a separate explicit mode requiring
+`--confirm-exclusive-test-interface`: use only an exclusive/disposable test
+interface without competing wpad/supplicant registrations. The pinned kernel
+can mutate another socket's overlapping registration when multicast settings
+differ; even a successful command ACK does **not** prove ownership. There is
+no multicast-toggle retry or coexistence workaround. Registered RX does not
+implicitly subscribe to MLME, and neither mode is monitor/radiotap or ath11k WMI
+capture. See [the recorder contract](/design/timing/management0.gpt6a.md) for
+source evidence, buffering/fidelity limits and terminal-record semantics.
+
 ## Wi-Fi NAN
 
 The crate models the current Linux Neighbor Awareness Networking (NAN, or

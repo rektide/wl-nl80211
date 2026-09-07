@@ -43,6 +43,7 @@ impl<'de> Deserialize<'de> for U64 {
     }
 }
 
+#[cfg(any(feature = "tokio_socket", test))]
 pub fn host_now() -> anyhow::Result<U64> {
     let time = rustix::time::clock_gettime(rustix::time::ClockId::MonotonicRaw);
     let seconds = u64::try_from(time.tv_sec)?;
@@ -56,15 +57,26 @@ pub fn host_now() -> anyhow::Result<U64> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
-    Nl80211Unsolicited,
+    Nl80211Mlme,
+    Nl80211RegisteredRx,
     SyntheticKernelSourceFixture,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
-    RegistrationPending,
-    Registered,
+    SetupPending,
+    SubscriptionReady,
+    CommandAccepted,
+}
+
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Delivery {
+    Mlme,
+    RegisteredRx,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,16 +130,16 @@ pub enum Payload {
 #[serde(deny_unknown_fields)]
 pub struct RawMessage {
     pub header: Header,
-    pub sender_port: u32,
-    pub sender_groups: u32,
+    pub sender_port: Option<u32>,
+    pub sender_groups: Option<u32>,
     pub payload: Payload,
 }
 
 impl RawMessage {
     pub fn from_message(
         message: &NetlinkMessage<RawGenlMessage>,
-        sender_port: u32,
-        sender_groups: u32,
+        sender_port: Option<u32>,
+        sender_groups: Option<u32>,
     ) -> anyhow::Result<Self> {
         let payload = match &message.payload {
             NetlinkPayload::InnerMessage(raw) => {
@@ -349,6 +361,28 @@ pub struct IdentityRead {
     pub error: Option<String>,
 }
 
+impl Limits {
+    pub fn validate(&self) -> anyhow::Result<()> {
+        ensure!(
+            (1..=3_600_000).contains(&self.duration_ms),
+            "duration outside bounds"
+        );
+        ensure!(
+            (1..=30_000).contains(&self.registration_timeout_ms),
+            "setup timeout outside bounds"
+        );
+        ensure!(
+            (1..=100_000).contains(&self.max_events),
+            "event limit outside bounds"
+        );
+        ensure!(
+            (1..=64).contains(&self.queue_capacity),
+            "queue capacity outside bounds"
+        );
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "record", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Event {
@@ -357,14 +391,15 @@ pub enum Event {
         session_id_method: String,
         filter: Filter,
         limits: Limits,
-        filter_unclaimed_asserted: bool,
+        delivery: Delivery,
+        exclusive_test_interface_asserted: bool,
         wire_fidelity: String,
     },
-    Registration {
+    Setup {
+        operation: String,
         accepted: bool,
         detail: Option<String>,
-        kernel_errno: Option<i32>,
-        error_remainder_hex: Option<String>,
+        acknowledgement: Option<RawMessage>,
     },
     Observation(Box<Observation>),
     End {
@@ -374,6 +409,7 @@ pub enum Event {
         recorded: U64,
         matched: U64,
         early: U64,
+        filtered: U64,
         discarded_backlog: U64,
     },
 }

@@ -18,6 +18,10 @@ sources:
 
 # Consequential interface checkpoint
 
+This is the saved initial schema checkpoint. The implemented two-mode recorder
+and its operation-specific ACK handling are described in the addendum below;
+that addendum supersedes the initial MLME exclusion and unclaimed-filter wording.
+
 Canonical ticket: **wifi-ptp-now:wiptpn-modern-mgmt-observe**. This work is only in
 `/home/rektide/src/wl-nl80211-timing`, based on `f74804e5`. The NAN workspace and
 bookmarks are not modified. Another author owns the independent build-out overview;
@@ -101,3 +105,148 @@ module boundary avoid a premature shared recorder framework.
 The initial schema/filter checkpoint precedes the offline and bounded live engines.
 Implementation, tests and final verification will be recorded in subsequent
 committed sections. No live registration is run during development.
+
+# Implemented recorder checkpoint
+
+The completed example has **two separate live delivery modes**, offline fixture
+generation, and validating/re-decoding replay. No reusable public recording API
+or new netlink stack was added. The user subsequently set a coordination/cost
+gate: finish this recorder only, commission no new agents or review waves, and
+stop. That gate is followed here.
+
+## Delivery correction and setup confirmation
+
+- **`capture --delivery mlme` is the default live mode**, still requiring explicit
+  interface and preset/body-prefix selection. It only joins the MLME multicast
+  group, sends no REGISTER_FRAME and avoids the registration mutation hazard.
+  Available matching nonzero-cookie TX statuses may include other applications'
+  transmissions. It does not promise all-radio traffic or exchange completeness.
+- **`capture --delivery registered-rx` requires
+  `--confirm-exclusive-test-interface`**: an operator assertion of an
+  exclusive/disposable interface without competing wpad/supplicant registrations.
+  It joins no multicast group. The documented kernel overlap hazard remains;
+  the flag is not a technical coexistence workaround or proof against races.
+- Only the registered-RX recorder connection enables `set_forward_ack(true)`.
+  It uses the existing register-frame builder plus `handle.request`, not the
+  incompatible shared `try_nl80211!` adapter. It requires an observed successful
+  Error(code=None) ACK, preserving its decoded header and remainder bytes.
+  EOF without ACK is failure. **ACK means command accepted, not ownership.**
+- MLME group discovery uses the existing **asynchronous genetlink family
+  resolver**, then adds membership on the same connection. It deliberately does
+  not call the older blocking `new_multicast_connection` group-query helper.
+  Group lookup, membership coordination and ACK wait are inside the finite setup
+  deadline. Missing groups and connection closure are not treated as readiness.
+
+The independent [build-out overview](/design/timing/buildout0.gpt6a.md) supplied
+the useful TX-route correction and is now cited after its independent write was
+committed. Public `Nl80211FrameRequest::execute`, `FrameTxStatusEvent` and README
+documentation were narrowly corrected too: subscribe to MLME before transmitting
+if status is needed, and use the request cookie for correlation. RX registration
+and NAN/PMSR owner-unicast remain distinct.
+
+## Actual schema and filtering
+
+`wl-nl80211.management.v1` records contain `source`, `session_id`, sequential
+decimal-string record numbers, `host_clock="CLOCK_MONOTONIC_RAW"`, and decimal
+`host_observation_ns`. Sources distinguish MLME, registered RX, and synthetic
+kernel-source fixtures. Session/setup/observation/end records remain separate.
+Observations mark `setup_pending`, `subscription_ready`, or `command_accepted`;
+none is named owned/registered successfully by implication.
+
+Raw generic **attribute bytes** and decoded outer/generic headers are retained;
+request ACKs have absent sender-address metadata because that request API does
+not expose it. Unsolicited records retain actual sender port/group metadata.
+Frame views retain IFINDEX/WDEV, cookie, frame hex, optional RX/TX device ns,
+frequency/offset, signal, RX flags and acknowledgment state. RX device time means
+frame receive and TX means ACK transmit for RX events; TX status means frame TX
+and ACK RX respectively. No missing value becomes zero.
+
+Proven typed-frame interface/prefix mismatches are omitted and counted as
+`filtered`. **Unclassifiable and non-frame diagnostic messages are retained**
+with raw data and indeterminate selection: the filter is not a claim that every
+diagnostic can be attributed to the selected interface. This is important when
+sharing MLME recordings. No TOD/TOA, SSID or address-body interpretation is needed
+to retain complete delivered frame bytes.
+
+Replay emits `wl-nl80211.management-replay.v1`, source `offline_redecode`, with
+each **unchanged original record** alongside a fresh interpretation/selection.
+It never substitutes the fresh interpretation for original evidence. It rejects
+unsupported schema/clock labels, mixed sessions/sources, sequence gaps, malformed
+hex/decimal values, oversized/truncated JSONL lines, inconsistent counters and
+missing terminal records. It is not a packet transmitter or a playback timer.
+
+## Actual bounds and failure handling
+
+Defaults: 10-second capture budget, 3-second setup timeout, 100 recorded
+observations, 64 queued application observations. CLI maxima are 3600 seconds,
+30 seconds, and 100000 observations. Payloads are capped at 65536 bytes and JSONL
+lines at 1 MiB. Oversized input terminates with header/size diagnostic rather
+than pretending the omitted full payload was recorded.
+
+A dedicated ingress task drains concurrently with setup and output. Overflow
+stops capture; the first fault is retained instead of being overwritten by a
+secondary disconnect. After stopping its own connection/ingress tasks, the tool
+flushes the bounded queued tail within a 2-second budget, then writes terminal
+counts (received, recorded, matched, early, filtered, discarded backlog).
+No-frames after confirmed setup is distinct from setup timeout/failure or EOF
+without ACK. Duration/event limits before setup confirmation yield a terminal
+record but a non-success process result; cancellation remains explicit.
+
+File open, read/write and flush waits have 2-second bounds. Capture duration
+includes asynchronous socket setup but excludes output creation/host identity
+reads. A pending write can add up to its I/O budget to reacting to a deadline or
+Ctrl-C; tail/terminal output also has explicit budgets. OS file/stdout writes
+cannot be forcibly cancelled by dropping a Tokio future, so runtime shutdown is
+bounded to one further second. A stalled/broken output may leave an incomplete
+file; replay detects that. These are application bounds, **not a guarantee that
+the dependency's preexisting unbounded ingress queue cannot grow or that every
+malformed outer netlink datagram reaches the application**.
+
+## Files and saved stages
+
+- [`examples/management/main.rs`](/examples/management/main.rs): clap CLI,
+  pre-I/O help, explicit mode/identity/filter/limits and runtime boundary.
+- [`filter.rs`](/examples/management/filter.rs),
+  [`record.rs`](/examples/management/record.rs): source-backed body filters,
+  source-specific schema, safe-width JSON and raw-before-typed interpretation.
+- [`live.rs`](/examples/management/live.rs),
+  [`lifecycle.rs`](/examples/management/lifecycle.rs): asynchronous same-socket
+  membership/ACK setup, concurrent bounded ingress, failure and shutdown states.
+- [`output.rs`](/examples/management/output.rs),
+  [`replay.rs`](/examples/management/replay.rs),
+  [`fixture.rs`](/examples/management/fixture.rs): private create-new recordings,
+  validating offline replay and deterministic synthetic session generation.
+- [`tests.rs`](/examples/management/tests.rs): socket-free scripted lifecycle,
+  codec, output-bound/privacy and CLI coverage.
+- [`src/tests/fixtures/management.rs`](/src/tests/fixtures/management.rs): four
+  existing event vectors moved **unchanged**, with original event assertions
+  retained. They contain NAN public-action 04:09 bodies, not valid FTM exchanges.
+
+Saved commits before completion: **`67f68fb7`** (initial schema/filter/dependency
+checkpoint), **`121dc72d`** (shared unchanged source-derived fixtures). Final
+implementation and verification commits are recorded at the end of this report.
+
+New dependencies are **dev-only**: clap 4 derive, serde/serde_json and rustix time;
+the existing tokio dev dependency gained file/I/O/signal/sync/test-time features.
+They implement the example, not new runtime requirements or serialization
+derives on the library's public API. The latest CLI dev dependencies may require
+a newer toolchain than the library's historical 1.77 minimum; no separate MSRV
+claim was validated for these new examples.
+
+# Cold-start handoff and remaining work
+
+1. Start in **`/home/rektide/src/wl-nl80211-timing`**, not the preserved NAN
+   workspace. Read this report and [README](/README.md). Canonical tracker remains
+   `wifi-ptp-now:wiptpn-modern-mgmt-observe`; no local tracker or bookmark changes.
+2. Safe exercise: `cargo run --example management -- --help`; generate a new
+   fixture file with `fixture --output sample.jsonl`, then
+   `replay --input sample.jsonl`. Reusing that output filename intentionally fails.
+3. No live subscription or registration was run here. Hardware validation,
+   competing-manager coexistence and actual timestamp delivery remain **untested**.
+   Prefer operator-authorized MLME-only observation before considering registered
+   RX on an exclusive test interface.
+4. Parent review is the next gate. Do not initiate active FTM/PMSR exchanges,
+   clock pairing/offset estimation, PHC code, new review agents or another
+   implementation slice without renewed user authorization. A kernel ownership
+   check, stronger outer-datagram loss reporting and broader recorder reuse are
+   separate possible follow-ups, not implemented capabilities.

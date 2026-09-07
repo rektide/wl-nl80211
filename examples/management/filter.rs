@@ -2,6 +2,7 @@
 
 use anyhow::{ensure, Context};
 use serde::{Deserialize, Serialize};
+#[cfg(any(feature = "tokio_socket", test))]
 use wl_nl80211::{Nl80211Attr, Nl80211InterfaceId, Nl80211RegisterFrame};
 
 use super::record::{FrameView, U64};
@@ -35,6 +36,7 @@ pub enum Interface {
 }
 
 impl Interface {
+    #[cfg(any(feature = "tokio_socket", test))]
     pub fn id(&self) -> Nl80211InterfaceId {
         match self {
             Self::IfIndex(value) => Nl80211InterfaceId::IfIndex(*value),
@@ -82,6 +84,7 @@ impl Filter {
         Ok(())
     }
 
+    #[cfg(any(feature = "tokio_socket", test))]
     pub fn attributes(&self) -> Vec<Nl80211Attr> {
         Nl80211RegisterFrame::for_interface(self.interface.id())
             .frame_type(self.frame_type)
