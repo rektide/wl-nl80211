@@ -14,7 +14,9 @@ use netlink_packet_core::{
 };
 
 use crate::{
-    Nl80211Attr, Nl80211PmsrAttr as Pmsr, Nl80211PmsrFtmCapabilityAttr as Ftm,
+    Nl80211Attr, Nl80211PmsrAttr as Pmsr,
+    Nl80211PmsrFtmAntennaCount as Antennas,
+    Nl80211PmsrFtmCapabilityAttr as Ftm,
     Nl80211PmsrFtmRangingTypeCapabilityAttr as Ranging,
     Nl80211PmsrFtmRoleCapabilityAttr as Role,
     Nl80211PmsrTypeCapabilities as Family,
@@ -111,8 +113,8 @@ fn pmsr_complete_capabilities_from_kernel_emitter() {
                 Role::Edca,
                 Role::MaxPeersRsta(2),
             ]),
-            Ftm::MaxNumTxAntennas(2),
-            Ftm::MaxNumRxAntennas(4),
+            Ftm::MaxNumTxAntennas(Antennas::U8(2)),
+            Ftm::MaxNumRxAntennas(Antennas::U8(4)),
             Ftm::MinIntervalEdca(100),
             Ftm::MinIntervalNtb(200),
             Ftm::RangingTypeCapabilities(vec![
@@ -176,7 +178,10 @@ fn pmsr_minimal_advertisement_preserves_zero_and_absence() {
 fn pmsr_unknowns_duplicates_and_peer_data_are_preserved() {
     // Unknown families and PEERS contents need not be valid capability NLAs.
     // Unknown type flags and order survive at every modeled nesting level.
-    let unknown_kind = 90 | NLA_F_NESTED | 0x4000;
+    // NLA_F_NESTED and NLA_F_NET_BYTEORDER are mutually exclusive in Linux
+    // (include/uapi/linux/netlink.h). Exercise each valid flag separately:
+    // this unknown scalar uses network order; the unknown family is nested.
+    let unknown_kind = 90 | 0x4000;
     let unknown = DefaultNla::new(unknown_kind, vec![0xff, 1]);
     let unknown_wire = nla(unknown_kind, &[0xff, 1]);
     let role_wire = [nla(21, &[]), nla(21, &[]), unknown_wire.clone()].concat();
@@ -262,9 +267,9 @@ fn pmsr_scalar_and_flag_widths_are_strict_in_each_schema() {
             assert!(parse(&ftm_wire(&nla(kind, &vec![0; length]))).is_err());
         }
     }
-    // Emitted u8 antenna counts, NOT the conflicting header's u32 prose.
+    // Accept only emitted u8 or documented u32 antenna counts, no other width.
     for kind in [26, 27] {
-        for length in [0, 2, 4, 8] {
+        for length in [0, 2, 3, 5, 8] {
             assert!(parse(&ftm_wire(&nla(kind, &vec![0; length]))).is_err());
         }
     }
@@ -337,8 +342,8 @@ fn pmsr_role_id_collisions_and_explicit_optional_zeroes() {
             Ftm::MaxBurstsExponent(0),
             Ftm::IstaCapabilities(vec![Role::MaxPeersIsta(0)]),
             Ftm::RstaCapabilities(vec![Role::MaxPeersRsta(u32::MAX)]),
-            Ftm::MaxNumTxAntennas(0),
-            Ftm::MaxNumRxAntennas(0),
+            Ftm::MaxNumTxAntennas(Antennas::U8(0)),
+            Ftm::MaxNumRxAntennas(Antennas::U8(0)),
             Ftm::MinIntervalEdca(0),
             Ftm::MinIntervalNtb(0),
             Ftm::PdPreambles(0),
@@ -363,5 +368,67 @@ fn pmsr_role_id_collisions_and_explicit_optional_zeroes() {
     assert_attributes_fixture(
         vec![ftm_envelope(vec![Ftm::Other(DefaultNla::new(21, vec![1]))])],
         &ftm_wire(&nla(21, &[1])),
+    );
+}
+
+#[test]
+fn pmsr_antenna_documented_u32_shape_retains_width_and_large_values() {
+    // Header-only alternate, not a claim that the pinned emitter outputs it:
+    // nl80211.h:8227-8232 says u32; nl80211.c:2604-2612 emits u8. Preserve
+    // both shapes, including duplicates with different widths, without
+    // narrowing 256 or u32::MAX to a byte.
+    for value in [0, 256, u32::MAX] {
+        let raw = ftm_wire(
+            &[
+                nla(26, &[0xff]),
+                nla(26, &value.to_le_bytes()),
+                nla(27, &value.to_le_bytes()),
+                nla(27, &[0]),
+            ]
+            .concat(),
+        );
+        assert_attributes_fixture(
+            vec![ftm_envelope(vec![
+                Ftm::MaxNumTxAntennas(Antennas::U8(255)),
+                Ftm::MaxNumTxAntennas(Antennas::U32(value)),
+                Ftm::MaxNumRxAntennas(Antennas::U32(value)),
+                Ftm::MaxNumRxAntennas(Antennas::U8(0)),
+            ])],
+            &raw,
+        );
+        assert_eq!(value, Antennas::U32(value).value());
+    }
+    assert_eq!(255, Antennas::U8(255).value());
+}
+
+#[test]
+fn pmsr_role_schema_does_not_recursively_decode_ftm_nests() {
+    let mut opaque = vec![0xff];
+    for _ in 0..200 {
+        opaque = nla(19, &opaque);
+    }
+    let raw = ftm_wire(&nla(19, &nla(19, &opaque)));
+    assert_attributes_fixture(
+        vec![ftm_envelope(vec![Ftm::IstaCapabilities(vec![
+            Role::Other(DefaultNla::new(19, opaque)),
+        ])])],
+        &raw,
+    );
+}
+
+#[test]
+fn pmsr_invalid_simultaneous_type_flags_are_retained_on_parse() {
+    // Linux netlink.h declares these flags mutually exclusive. The existing
+    // packet-core 0.9 emitter clears NET_BYTEORDER when setting NESTED, so
+    // invalid simultaneous flags cannot be promised lossless re-emission.
+    // Do not weaken valid single-flag byte-equality tests to hide that; pin
+    // the distinct parse-retention property for this malformed raw shape.
+    let kind = 90 | NLA_F_NESTED | 0x4000;
+    assert_eq!(
+        Nl80211Attr::PeerMeasurements(vec![Pmsr::Other(DefaultNla::new(
+            kind,
+            vec![9]
+        ))]),
+        parse(&nla(273, &nla(kind, &[9]))).unwrap()
     );
 }

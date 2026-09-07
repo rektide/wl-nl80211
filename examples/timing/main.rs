@@ -277,6 +277,8 @@ mod tests {
 
     #[test]
     fn cli_is_read_only_and_help_needs_no_kernel() {
+        assert!(HELP
+            .contains("MAC addresses and identities; redact before sharing"));
         assert_eq!(Options::Help, options(&["--help".into()]).unwrap());
         assert_eq!(Options::Inspect { wiphy: None }, options(&[]).unwrap());
         assert_eq!(
@@ -289,6 +291,8 @@ mod tests {
 
     #[test]
     fn split_parts_merge_by_wiphy_and_retain_raw_pmsr() {
+        use wl_nl80211::{Nl80211PmsrAttr, Nl80211PmsrTypeCapabilities};
+
         let mut wiphys = BTreeMap::new();
         for attributes in [
             vec![Nl80211Attr::Wiphy(1), Nl80211Attr::WiphyName("phy1".into())],
@@ -301,6 +305,15 @@ mod tests {
                     vec![4, 0, 1, 0],
                 )),
             ],
+            vec![
+                Nl80211Attr::Wiphy(1),
+                Nl80211Attr::PeerMeasurements(vec![
+                    Nl80211PmsrAttr::MaxPeers(4),
+                    Nl80211PmsrAttr::TypeCapabilities(vec![
+                        Nl80211PmsrTypeCapabilities::Ftm(vec![]),
+                    ]),
+                ]),
+            ],
         ] {
             add_part(
                 &mut wiphys,
@@ -311,12 +324,14 @@ mod tests {
             )
             .unwrap();
         }
-        assert_eq!(3, wiphys[&1].parts);
+        assert_eq!(4, wiphys[&1].parts);
         assert_eq!(1, wiphys[&2].parts);
         let first = summary(1, &wiphys[&1]);
         assert!(first.contains("MAX_HW_TIMESTAMP_PEERS: 1"));
         assert!(first.contains("raw type 0x8111, payload hex: 04000100"));
         assert!(first.contains("unmodeled attr 273"));
+        assert!(first.contains("MAX_PEERS: 4 peers per measurement request"));
+        assert!(first.contains("FTM: advertised capability family"));
         let second = summary(2, &wiphys[&2]);
         assert!(second.contains("MAX_HW_TIMESTAMP_PEERS: not advertised"));
         assert!(second.contains("ENABLE_FTM_RESPONDER: unavailable"));

@@ -33,9 +33,10 @@ PMSR are distinct from `MaxHwTimestampPeers` for timestamp configuration.
 Attribute lists preserve duplicates, order and unknown payloads. Every modeled
 PMSR capability nest emits without `NLA_F_NESTED`, following the pinned kernel;
 known nests also parse the flagged form. Unknown type flags remain retained.
-The source-pinned codec currently follows the emitter's u8 antenna counts,
-despite conflicting UAPI comments describing u32. See `timing::pmsr` authority
-documentation for this and the mixed-numbering role-limit nesting.
+`Nl80211PmsrFtmAntennaCount` retains the actual wire width: `U8` matches the
+pinned emitter, while `U32` preserves the competing documented shape without
+narrowing or rejecting the dump. See `timing::pmsr` authority documentation for
+this discrepancy and the mixed-numbering role-limit nesting.
 
 `PEERS` and its request/result content remain raw `Other` attributes, never
 decoded as capabilities. Unknown measurement families remain raw as well. No

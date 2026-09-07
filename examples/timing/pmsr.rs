@@ -5,6 +5,7 @@
 use wl_nl80211::{
     packet_core::{DefaultNla, Nla},
     Nl80211ChannelWidth, Nl80211PmsrAttr as Pmsr,
+    Nl80211PmsrFtmAntennaCount as Antennas,
     Nl80211PmsrFtmCapabilityAttr as Ftm,
     Nl80211PmsrFtmRangingTypeCapabilityAttr as Ranging,
     Nl80211PmsrFtmRoleCapabilityAttr as Role,
@@ -174,8 +175,8 @@ fn ftm_lines(attributes: &[Ftm]) -> Vec<String> {
                 continue;
             }
             Ftm::ConcurrentIstaRsta => "concurrent ISTA/RSTA: advertised (requires RSTA support)".into(),
-            Ftm::MaxNumTxAntennas(v) => format!("EDCA TX antennas: {v} (u8 wire count; zero means unknown)"),
-            Ftm::MaxNumRxAntennas(v) => format!("EDCA RX antennas: {v} (u8 wire count; zero means unknown)"),
+            Ftm::MaxNumTxAntennas(v) => format!("EDCA TX antennas: {}", antenna_count(*v)),
+            Ftm::MaxNumRxAntennas(v) => format!("EDCA RX antennas: {}", antenna_count(*v)),
             Ftm::MinIntervalEdca(v) => format!("minimum EDCA interval: {v} ms (zero means unknown)"),
             Ftm::MinIntervalNtb(v) => format!("minimum NTB interval: {v} ms (zero means unknown)"),
             Ftm::PdPreambles(v) => format!("PD preambles: {} (requires PD type support)", bitmap(*v, true)),
@@ -243,8 +244,16 @@ fn ftm_lines(attributes: &[Ftm]) -> Vec<String> {
             "maximum total RX LTFs",
             "no advertised limit",
         ),
-        (Ftm::MaxNumTxAntennas(0), "EDCA TX antennas", "unavailable"),
-        (Ftm::MaxNumRxAntennas(0), "EDCA RX antennas", "unavailable"),
+        (
+            Ftm::MaxNumTxAntennas(Antennas::U8(0)),
+            "EDCA TX antennas",
+            "unavailable",
+        ),
+        (
+            Ftm::MaxNumRxAntennas(Antennas::U8(0)),
+            "EDCA RX antennas",
+            "unavailable",
+        ),
         (
             Ftm::MinIntervalEdca(0),
             "minimum EDCA interval",
@@ -278,6 +287,15 @@ fn ftm_lines(attributes: &[Ftm]) -> Vec<String> {
         }
     }
     lines
+}
+
+fn antenna_count(count: Antennas) -> String {
+    let width = match count {
+        Antennas::U8(_) => "u8 wire count, pinned emitter",
+        Antennas::U32(_) => "u32 wire count, documented alternate",
+        _ => "unmodeled wire count",
+    };
+    format!("{} ({width}; zero means unknown)", count.value())
 }
 
 fn role_lines(name: &str, attributes: &[Role]) -> Vec<String> {
@@ -331,14 +349,16 @@ mod tests {
                     Ftm::MaxBurstsExponent(0),
                     Ftm::MaxTxLtfRepetitions(0),
                     Ftm::MaxTxSpaceTimeStreams(0),
-                    Ftm::MaxNumTxAntennas(0),
+                    Ftm::MaxNumTxAntennas(Antennas::U8(0)),
                     Ftm::MinIntervalEdca(100),
                     Ftm::IstaCapabilities(vec![
                         Role::Edca,
                         Role::MaxPeersIsta(0),
+                        Role::Other(DefaultNla::new(91, vec![1])),
                     ]),
                     Ftm::RangingTypeCapabilities(vec![
                         Ranging::ProximityDetection,
+                        Ranging::Other(DefaultNla::new(92, vec![2])),
                     ]),
                     Ftm::Other(DefaultNla::new(90, vec![9])),
                 ]),
@@ -360,6 +380,8 @@ mod tests {
             "no advertised limit (attribute absent)",
             "unmodeled FTM capability: kind 90",
             "unmodeled measurement family: kind 99",
+            "unmodeled role capability: kind 91",
+            "unmodeled ranging-type attribute: kind 92",
         ] {
             assert!(output.contains(expected), "missing {expected}: {output}");
         }
@@ -380,5 +402,20 @@ mod tests {
         .join("\n");
         assert!(unknown.contains("FTM: not advertised in this TYPE_CAPA list"));
         assert!(unknown.contains("payload hex: ff"));
+    }
+
+    #[test]
+    fn antenna_alternate_width_is_visible_without_narrowing() {
+        let output = ftm_lines(&[
+            Ftm::MaxNumTxAntennas(Antennas::U32(256)),
+            Ftm::MaxNumRxAntennas(Antennas::U8(2)),
+        ])
+        .join("\n");
+        assert!(output.contains(
+            "TX antennas: 256 (u32 wire count, documented alternate"
+        ));
+        assert!(
+            output.contains("RX antennas: 2 (u8 wire count, pinned emitter")
+        );
     }
 }

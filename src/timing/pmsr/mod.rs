@@ -11,11 +11,15 @@
 //! All modeled nests canonically emit WITHOUT `NLA_F_NESTED`, as that emitter
 //! does. Parsing accepts either nesting-flag form, as other crate NLA codecs
 //! do. Unknown attributes retain their payload and type flags; known nesting
-//! flags normalize on emission. Attribute lists preserve order, duplicates,
+//! flags normalize on emission. The NLA nested and network-byte-order flags
+//! are mutually exclusive in Linux; this does not promise lossless re-emission
+//! of invalid simultaneous flags through the underlying packet-core emitter.
+//! Attribute lists preserve order, duplicates,
 //! explicit zero values and absence; no default attributes are synthesized.
 //!
 //! The UAPI describes antenna counts as u32, but the pinned emitter uses u8
-//! (`nl80211.c:2604-2612`). The codec follows that actual emitted width.
+//! (`nl80211.c:2604-2612`). The antenna-count type retains either exact width;
+//! emitter-derived fixtures use u8, and documented-shape fixtures use u32.
 //! Role limits use PMSR IDs 6/7 INSIDE FTM role nests (`:2565-2567,2597-2599`),
 //! not the unrelated FTM fields with those same numeric IDs. Separate role
 //! and ranging-type schemas prevent these collisions and recursive decoding.
@@ -25,7 +29,7 @@ mod ftm;
 mod role;
 
 pub use self::capability::{Nl80211PmsrAttr, Nl80211PmsrTypeCapabilities};
-pub use self::ftm::Nl80211PmsrFtmCapabilityAttr;
+pub use self::ftm::{Nl80211PmsrFtmAntennaCount, Nl80211PmsrFtmCapabilityAttr};
 pub use self::role::{
     Nl80211PmsrFtmRangingTypeCapabilityAttr, Nl80211PmsrFtmRoleCapabilityAttr,
 };

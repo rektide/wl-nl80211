@@ -42,6 +42,50 @@ const MIN_INTERVAL_NTB: u16 = 29;
 const PD_PREAMBLES: u16 = 30;
 const PD_BANDWIDTHS: u16 = 31;
 
+/// Antenna-count wire width is part of the observation, not silently coerced.
+/// The pinned emitter uses u8 (`nl80211.c:2604-2612`), while the UAPI prose
+/// specifies u32 (`nl80211.h:8227-8232`). Both exact widths are accepted and
+/// re-emitted unchanged. Prefer U8 to reproduce the pinned emitter; U32
+/// preserves the competing documented shape without discarding a whole dump.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[non_exhaustive]
+pub enum Nl80211PmsrFtmAntennaCount {
+    U8(u8),
+    U32(u32),
+}
+
+impl Nl80211PmsrFtmAntennaCount {
+    /// Raw count; zero means unknown, regardless of the observed wire width.
+    pub fn value(self) -> u32 {
+        match self {
+            Self::U8(value) => value.into(),
+            Self::U32(value) => value,
+        }
+    }
+
+    fn value_len(self) -> usize {
+        match self {
+            Self::U8(_) => 1,
+            Self::U32(_) => 4,
+        }
+    }
+
+    fn emit_value(self, buffer: &mut [u8]) {
+        match self {
+            Self::U8(value) => buffer[0] = value,
+            Self::U32(value) => write_u32(buffer, value),
+        }
+    }
+
+    fn parse(payload: &[u8]) -> Result<Self, DecodeError> {
+        match payload.len() {
+            1 => Ok(Self::U8(parse_u8(payload)?)),
+            4 => Ok(Self::U32(parse_u32(payload)?)),
+            length => Err(format!("invalid FTM antenna count length {length}: expected emitted u8 or documented u32").into()),
+        }
+    }
+}
+
 /// FTM capability attributes inside measurement family 1 of PMSR TYPE_CAPA.
 ///
 /// Scalar absence is kept distinct from explicit zero; the codec injects no
@@ -95,10 +139,10 @@ pub enum Nl80211PmsrFtmCapabilityAttr {
     /// RstaSupport as well; this permissive codec does not infer or add it.
     ConcurrentIstaRsta,
     /// EDCA TX antenna count; zero means unknown, absent stays absent.
-    /// Actual pinned emitter uses u8, despite the UAPI comment saying u32.
-    MaxNumTxAntennas(u8),
-    /// EDCA RX antenna count; same emitted-u8/UAPI-u32 discrepancy.
-    MaxNumRxAntennas(u8),
+    /// The emitted-u8 and documented-u32 shapes retain their observed widths.
+    MaxNumTxAntennas(Nl80211PmsrFtmAntennaCount),
+    /// EDCA RX antenna count; same explicit wire-width distinction.
+    MaxNumRxAntennas(Nl80211PmsrFtmAntennaCount),
     /// Minimum EDCA ranging interval in milliseconds; zero means unknown.
     /// The emitter omits zero. Absence is not a zero-duration interval.
     MinIntervalEdca(u32),
@@ -139,7 +183,9 @@ impl Nla for Nl80211PmsrFtmCapabilityAttr {
             | Self::MinIntervalNtb(_)
             | Self::PdPreambles(_)
             | Self::PdBandwidths(_) => 4,
-            Self::MaxNumTxAntennas(_) | Self::MaxNumRxAntennas(_) => 1,
+            Self::MaxNumTxAntennas(v) | Self::MaxNumRxAntennas(v) => {
+                v.value_len()
+            }
             Self::IstaCapabilities(v) | Self::RstaCapabilities(v) => {
                 v.as_slice().buffer_len()
             }
@@ -208,7 +254,7 @@ impl Nla for Nl80211PmsrFtmCapabilityAttr {
             | Self::PdPreambles(v)
             | Self::PdBandwidths(v) => write_u32(buffer, *v),
             Self::MaxNumTxAntennas(v) | Self::MaxNumRxAntennas(v) => {
-                buffer[0] = *v
+                v.emit_value(buffer)
             }
             Self::IstaCapabilities(v) | Self::RstaCapabilities(v) => {
                 v.as_slice().emit(buffer)
@@ -260,14 +306,12 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>>
                 "invalid FTM ranging-type capabilities",
             )?),
             CONCURRENT_ISTA_RSTA_SUPPORT => flag(p, Self::ConcurrentIstaRsta)?,
-            MAX_NUM_TX_ANTENNAS => Self::MaxNumTxAntennas(
-                parse_u8(p)
-                    .context("invalid FTM TX antenna count (emitted u8)")?,
-            ),
-            MAX_NUM_RX_ANTENNAS => Self::MaxNumRxAntennas(
-                parse_u8(p)
-                    .context("invalid FTM RX antenna count (emitted u8)")?,
-            ),
+            MAX_NUM_TX_ANTENNAS => {
+                Self::MaxNumTxAntennas(Nl80211PmsrFtmAntennaCount::parse(p)?)
+            }
+            MAX_NUM_RX_ANTENNAS => {
+                Self::MaxNumRxAntennas(Nl80211PmsrFtmAntennaCount::parse(p)?)
+            }
             MIN_INTERVAL_EDCA => Self::MinIntervalEdca(scalar()?),
             MIN_INTERVAL_NTB => Self::MinIntervalNtb(scalar()?),
             PD_PREAMBLES => Self::PdPreambles(scalar()?),
