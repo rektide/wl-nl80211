@@ -104,6 +104,10 @@ impl Nl80211HwTimestampRequest {
     /// Send with REQUEST | ACK and consume the returned stream to completion
     /// to observe kernel errors. With the connection's default ACK handling,
     /// success is an empty stream, not a timestamp or an enabled-state reply.
+    /// If the caller enables `connection.set_forward_ack(true)`, the shared
+    /// request adapter instead reports a successful ACK as
+    /// `Nl80211Error::NetlinkError` with `code == None`. Keep default ACK
+    /// forwarding for this API; it does not implement an ACK-payload protocol.
     ///
     /// This does not register or transmit frames. Keep the connection's
     /// unsolicited receiver drained when using frame registrations on it;

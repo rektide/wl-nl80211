@@ -234,3 +234,22 @@ async fn timing_handle_raw_attributes_and_closed_connection_error() {
     ));
     assert!(replies.try_next().await.unwrap().is_none());
 }
+
+#[test]
+fn timing_explicitly_forwarded_success_ack_uses_shared_error_contract() {
+    // netlink-proto 0.13.0 Connection::forward_responses suppresses code=None
+    // by default (connection.rs:296-299). With set_forward_ack(true), the
+    // successful ACK reaches the same adapter as a kernel error. This pins
+    // existing behavior, not a proposal to change all request APIs here.
+    let mut ack = ErrorMessage::default();
+    ack.header = vec![1, 2, 3, 4];
+    let result = response_item(Ok(NetlinkMessage::new(
+        Default::default(),
+        NetlinkPayload::Error(ack.clone()),
+    )));
+    let Err(Nl80211Error::NetlinkError(actual)) = result else {
+        panic!("forwarded ACK no longer follows the shared adapter contract")
+    };
+    assert_eq!(None, actual.code);
+    assert_eq!(ack, actual);
+}

@@ -40,7 +40,10 @@ let disable = Nl80211HwTimestamp::new(7, false)
 For an explicitly authorized live change, pass the builder's `.build()` output
 to `handle.timing().set_hw_timestamp(...)`, await `.execute()`, and consume its
 `TryStream` to completion. Success normally yields no payload (ACK only);
-kernel errors are preserved. The selected IFINDEX or WDEV must resolve to an
+kernel errors are preserved. Keep the connection's default ACK forwarding:
+opting into `set_forward_ack(true)` makes the shared request adapter report
+even a successful ACK as `NetlinkError` with `code == None`.
+The selected IFINDEX or WDEV must resolve to an
 up, netdev-backed interface. A NAN management WDEV without a netdev is not
 eligible. Omit `.peer(...)` or use `.peer(None)` for all peers; the kernel
 requires `MaxHwTimestampPeers(0xffff)` for both all-peer enable and disable.
