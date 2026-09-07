@@ -165,6 +165,10 @@ fn filter_header_offset_identity_and_malformed_evidence() {
             .frame
             .unwrap();
     assert_eq!(Selection::Match, filter.select(Some(&frame)));
+    let complete_frame = frame.frame_hex.clone();
+    frame.frame_hex = hex::encode(&hex::decode(&complete_frame).unwrap()[..25]);
+    assert_eq!(Selection::Indeterminate, filter.select(Some(&frame)));
+    frame.frame_hex = complete_frame;
     let mut bytes = hex::decode(&frame.frame_hex).unwrap();
     bytes[1] |= 0x80;
     bytes.splice(24..24, [1, 2, 3, 4]);
@@ -350,6 +354,7 @@ async fn early_events_are_recorded_before_setup_and_zero_frames_is_distinct() {
             .await
             .unwrap();
     assert_eq!("duration_limit", stop.reason);
+    assert_eq!(Phase::CommandAccepted, state.shared.phase());
     assert_eq!(1, state.early);
     assert_eq!(1, state.recorded);
     finish(&mut state, &mut writer, &mut inputs, &stop)

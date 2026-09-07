@@ -128,6 +128,11 @@ impl Filter {
         };
         let prefix =
             hex::decode(&self.body_prefix_hex).expect("validated filter");
+        // A truncated body is not proof of a different frame. Retain it as
+        // indeterminate diagnostic evidence rather than silently filtering it.
+        if body.len() < prefix.len() {
+            return Selection::Indeterminate;
+        }
         if body.starts_with(&prefix) {
             Selection::Match
         } else {
