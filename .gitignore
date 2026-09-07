@@ -1,6 +1,7 @@
 Cargo.lock
 target
 vendor/
+.test-agent/
 
 *.swp
 tags

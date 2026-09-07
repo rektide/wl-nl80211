@@ -9,7 +9,7 @@ use netlink_packet_generic::GenlMessage;
 use crate::{
     try_nl80211, Nl80211ConnectionHandle, Nl80211Error, Nl80211InterfaceHandle,
     Nl80211Message, Nl80211NanHandle, Nl80211ScanHandle, Nl80211StationHandle,
-    Nl80211SurveyHandle, Nl80211WiphyHandle,
+    Nl80211SurveyHandle, Nl80211TimingHandle, Nl80211WiphyHandle,
 };
 
 #[derive(Clone, Debug)]
@@ -55,6 +55,11 @@ impl Nl80211Handle {
     /// NAN lifecycle, discovery-function, and schedule operations.
     pub fn nan(&self) -> Nl80211NanHandle {
         Nl80211NanHandle::new(self.clone())
+    }
+
+    /// Generic Wi-Fi management-frame timing controls.
+    pub fn timing(&self) -> Nl80211TimingHandle {
+        Nl80211TimingHandle::new(self.clone())
     }
 
     pub async fn request(

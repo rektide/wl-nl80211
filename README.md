@@ -3,6 +3,59 @@
 `wl-nl80211` provides typed Rust messages and asynchronous request handles for
 the Linux `nl80211` generic-netlink API.
 
+## Management-frame timing
+
+The generic `handle.timing().set_hw_timestamp(attributes)` request controls
+TM/FTM frame and ACK hardware timestamps on supporting kernel/driver/firmware
+combinations. It is not ordinary UDP/L2 socket timestamping, a PHC, a ranging
+engine, or a NAN-only operation.
+
+Inspect split-wiphy advertisements and interface identities without changing
+the radio or clocks:
+
+```sh
+cargo run --example timing -- --help
+cargo run --example timing
+cargo run --example timing -- --wiphy 0
+```
+
+Missing attributes are reported as not advertised or unavailable, not as a
+hardware verdict. PMSR/FTM nests not yet modeled by this crate remain raw and
+are printed honestly rather than inferred from a command name.
+
+Construct a control message without any kernel I/O:
+
+```rust
+use wl_nl80211::Nl80211HwTimestamp;
+
+let peer = [0x02, 0, 0, 0, 0, 1];
+let enable = Nl80211HwTimestamp::new(7, true)
+    .peer(Some(peer))
+    .into_message();
+let disable = Nl80211HwTimestamp::new(7, false)
+    .peer(Some(peer))
+    .into_message();
+```
+
+For an explicitly authorized live change, pass the builder's `.build()` output
+to `handle.timing().set_hw_timestamp(...)`, await `.execute()`, and consume its
+`TryStream` to completion. Success normally yields no payload (ACK only);
+kernel errors are preserved. The selected IFINDEX or WDEV must resolve to an
+up, netdev-backed interface. A NAN management WDEV without a netdev is not
+eligible. Omit `.peer(...)` or use `.peer(None)` for all peers; the kernel
+requires `MaxHwTimestampPeers(0xffff)` for both all-peer enable and disable.
+Enable emits a zero-length flag; disable omits it. Configuration is not
+socket-owned or exclusive and is **not** disabled on drop.
+
+Existing `FrameReceived` and `FrameTxStatus` events preserve optional `u64`
+device-clock nanoseconds and the complete attributes. In RX events, RX is frame
+receipt and TX is ACK transmission; in TX status, TX is frame transmission and
+RX is ACK receipt. Missing timestamps are `None`, not zero. The device clock
+may reset; these values are not automatically host/UTC time. Timestamp control
+does not register frames. Registered RX frames require the same socket to stay
+open and its unsolicited receiver to be drained; MLME multicast alone does
+not provide them.
+
 ## Wi-Fi NAN
 
 The crate models the current Linux Neighbor Awareness Networking (NAN, or

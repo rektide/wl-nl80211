@@ -30,6 +30,7 @@ mod scan;
 mod station;
 mod stats;
 mod survey;
+pub mod timing;
 mod wifi4;
 mod wifi5;
 mod wifi6;
@@ -154,6 +155,9 @@ pub use self::stats::{
 pub use self::survey::{
     Nl80211Survey, Nl80211SurveyGetRequest, Nl80211SurveyHandle,
     Nl80211SurveyInfo,
+};
+pub use self::timing::{
+    Nl80211HwTimestamp, Nl80211HwTimestampRequest, Nl80211TimingHandle,
 };
 pub use self::wifi4::{
     Ieee80211ElementHtCap, Ieee80211HtAMpduPara, Ieee80211HtAselCaps,

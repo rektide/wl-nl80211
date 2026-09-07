@@ -17,6 +17,7 @@ mod register_frame;
 mod roaming;
 mod scan;
 mod station;
+mod timing;
 mod wowlan;
 
 use genetlink::message::RawGenlMessage;

@@ -513,7 +513,7 @@ const NL80211_ATTR_RX_HW_TIMESTAMP: u16 = 320;
 // const NL80211_ATTR_TD_BITMAP:u16 = 321;
 // const NL80211_ATTR_PUNCT_BITMAP:u16 = 322;
 const NL80211_ATTR_MAX_HW_TIMESTAMP_PEERS: u16 = 323;
-// const NL80211_ATTR_HW_TIMESTAMP_ENABLED:u16 = 324;
+const NL80211_ATTR_HW_TIMESTAMP_ENABLED: u16 = 324;
 // const NL80211_ATTR_EMA_RNR_ELEMS:u16 = 325;
 // const NL80211_ATTR_MLO_LINK_DISABLED:u16 = 326;
 // const NL80211_ATTR_BSS_DUMP_INCLUDE_USE_DATA:u16 = 327;
@@ -678,6 +678,9 @@ pub enum Nl80211Attr {
     /// not specifying an address with set hardware timestamp) is
     /// supported.
     MaxHwTimestampPeers(u16),
+    /// Zero-length flag enabling TM/FTM hardware timestamping with
+    /// `NL80211_CMD_SET_HW_TIMESTAMP`. Omit this attribute to disable it.
+    HwTimestampEnabled,
     /// Basic Service Set (BSS)
     Bss(Vec<Nl80211BssInfo>),
     ScanSsids(Vec<String>),
@@ -748,9 +751,15 @@ pub enum Nl80211Attr {
     RxMgmtFlags(u32),
     /// Include multicast frames in a frame registration.
     ReceiveMulticast,
-    /// Hardware timestamp for frame transmission.
+    /// Hardware TX timestamp in nanoseconds (`u64`), in the device clock
+    /// domain, which may reset on device stop or firmware restart. In
+    /// `FRAME_TX_STATUS` this is frame TX; in a `FRAME` RX notification it is
+    /// ACK TX. An absent timestamp is unavailable, not a synthesized zero.
     TxHwTimestamp(u64),
-    /// Hardware timestamp for frame reception or acknowledgement.
+    /// Hardware RX timestamp in nanoseconds (`u64`), in the device clock
+    /// domain, which may reset on device stop or firmware restart. In
+    /// `FRAME_TX_STATUS` this is ACK RX; in a `FRAME` RX notification it is
+    /// frame RX. An absent timestamp is unavailable, not a synthesized zero.
     RxHwTimestamp(u64),
     /// Prefix to match the start of received management frames against, used
     /// when registering for frames with `NL80211_CMD_REGISTER_FRAME`.
@@ -978,6 +987,7 @@ impl Nla for Nl80211Attr {
             | Self::DontWaitForAck
             | Self::ReceiveMulticast
             | Self::SocketOwner
+            | Self::HwTimestampEnabled
             | Self::ControlPortNoEncrypt => 0,
             Self::CiphersPairwise(s) => 4 * s.len(),
             Self::CipherGroup(_) => 4,
@@ -1124,6 +1134,7 @@ impl Nla for Nl80211Attr {
             Self::NanPeerMaps(_) => NL80211_ATTR_NAN_PEER_MAPS | NLA_F_NESTED,
             Self::MaxNumAkmSuites(_) => NL80211_ATTR_MAX_NUM_AKM_SUITES,
             Self::MaxHwTimestampPeers(_) => NL80211_ATTR_MAX_HW_TIMESTAMP_PEERS,
+            Self::HwTimestampEnabled => NL80211_ATTR_HW_TIMESTAMP_ENABLED,
             Self::Bss(_) => NL80211_ATTR_BSS,
             Self::ScanSsids(_) => NL80211_ATTR_SCAN_SSIDS,
             Self::ScanFlags(_) => NL80211_ATTR_SCAN_FLAGS,
@@ -1364,6 +1375,7 @@ impl Nla for Nl80211Attr {
             | Self::DontWaitForAck
             | Self::ReceiveMulticast
             | Self::SocketOwner
+            | Self::HwTimestampEnabled
             | Self::ControlPortNoEncrypt => (),
             Self::CiphersPairwise(suits) => {
                 // `.swap_bytes()` converts our byte-reversed internal value
@@ -1456,6 +1468,14 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>> for Nl80211Attr {
                 ))?)
             }
             NL80211_ATTR_RECEIVE_MULTICAST => Self::ReceiveMulticast,
+            NL80211_ATTR_HW_TIMESTAMP_ENABLED => {
+                if !payload.is_empty() {
+                    return Err(format!(
+                        "Invalid NL80211_ATTR_HW_TIMESTAMP_ENABLED flag payload {payload:?}"
+                    ).into());
+                }
+                Self::HwTimestampEnabled
+            }
             NL80211_ATTR_TX_HW_TIMESTAMP => {
                 Self::TxHwTimestamp(parse_u64(payload).context(format!(
                     "Invalid NL80211_ATTR_TX_HW_TIMESTAMP value {payload:?}"

@@ -20,7 +20,11 @@ pub struct Nl80211FrameReceivedEvent {
     pub frequency_offset_khz: Option<u32>,
     pub signal_dbm: Option<i32>,
     pub rx_mgmt_flags: Option<u32>,
+    /// ACK transmit time, in nanoseconds of the device clock. May reset on
+    /// device stop or firmware restart; `None` means not supplied.
     pub tx_hw_timestamp: Option<u64>,
+    /// Frame receive time, in nanoseconds of the device clock. May reset on
+    /// device stop or firmware restart; `None` means not supplied.
     pub rx_hw_timestamp: Option<u64>,
     pub frame: Vec<u8>,
     /// Complete original attribute list, including the attributes represented
@@ -35,7 +39,11 @@ pub struct Nl80211FrameTxStatusEvent {
     pub wdev: Option<u64>,
     pub cookie: Option<u64>,
     pub acknowledged: bool,
+    /// Frame transmit time, in nanoseconds of the device clock. May reset on
+    /// device stop or firmware restart; `None` means not supplied.
     pub tx_hw_timestamp: Option<u64>,
+    /// ACK receive time, in nanoseconds of the device clock. May reset on
+    /// device stop or firmware restart; `None` means not supplied.
     pub rx_hw_timestamp: Option<u64>,
     pub frame: Vec<u8>,
     /// Complete original attribute list, including the attributes represented
