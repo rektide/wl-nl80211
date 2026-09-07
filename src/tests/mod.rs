@@ -6,6 +6,7 @@ mod control_port_frame;
 mod cqm;
 mod disconnect;
 mod event;
+mod fixtures;
 mod key;
 mod nan;
 mod nan_capability;
