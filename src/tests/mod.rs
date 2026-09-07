@@ -13,6 +13,7 @@ mod nan_config;
 mod nan_event;
 mod nan_foundation;
 mod nan_schedule;
+mod pmsr_capability;
 mod register_frame;
 mod roaming;
 mod scan;

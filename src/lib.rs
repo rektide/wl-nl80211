@@ -157,7 +157,10 @@ pub use self::survey::{
     Nl80211SurveyInfo,
 };
 pub use self::timing::{
-    Nl80211HwTimestamp, Nl80211HwTimestampRequest, Nl80211TimingHandle,
+    Nl80211HwTimestamp, Nl80211HwTimestampRequest, Nl80211PmsrAttr,
+    Nl80211PmsrFtmCapabilityAttr, Nl80211PmsrFtmRangingTypeCapabilityAttr,
+    Nl80211PmsrFtmRoleCapabilityAttr, Nl80211PmsrTypeCapabilities,
+    Nl80211TimingHandle,
 };
 pub use self::wifi4::{
     Ieee80211ElementHtCap, Ieee80211HtAMpduPara, Ieee80211HtAselCaps,

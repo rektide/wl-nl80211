@@ -20,8 +20,27 @@ cargo run --example timing -- --wiphy 0
 ```
 
 Missing attributes are reported as not advertised or unavailable, not as a
-hardware verdict. PMSR/FTM nests not yet modeled by this crate remain raw and
-are printed honestly rather than inferred from a command name.
+hardware verdict. The inspector includes MAC addresses and interface identities;
+**redact sensitive identifiers before sharing output**.
+
+The `timing::pmsr` capability codecs decode `PeerMeasurements` (273), its
+measurement-family capability nests, and FTM capabilities including separate
+ISTA/RSTA role and infrastructure/PD ranging-type domains. Limits, preamble and
+bandwidth bitmaps, LTF/stream encodings, antenna counts and minimum intervals
+are reported with their units and absence/zero distinctions. Peer limits for
+PMSR are distinct from `MaxHwTimestampPeers` for timestamp configuration.
+
+Attribute lists preserve duplicates, order and unknown payloads. Every modeled
+PMSR capability nest emits without `NLA_F_NESTED`, following the pinned kernel;
+known nests also parse the flagged form. Unknown type flags remain retained.
+The source-pinned codec currently follows the emitter's u8 antenna counts,
+despite conflicting UAPI comments describing u32. See `timing::pmsr` authority
+documentation for this and the mixed-numbering role-limit nesting.
+
+`PEERS` and its request/result content remain raw `Other` attributes, never
+decoded as capabilities. Unknown measurement families remain raw as well. No
+active PMSR request, result interpretation, cookie/ACK protocol, session, PD
+engine or radio configuration is added by capability decoding.
 
 Construct a control message without any kernel I/O:
 

@@ -4,6 +4,9 @@
 //! register/transmit frames, create interfaces, or adjust radio/host clocks.
 
 #[cfg(any(feature = "tokio_socket", test))]
+mod pmsr;
+
+#[cfg(any(feature = "tokio_socket", test))]
 use std::collections::BTreeMap;
 
 use anyhow::{bail, Context};
@@ -20,7 +23,8 @@ GET_WIPHY uses a split dump, accumulated by wiphy ID before reporting.
 GET_INTERFACE supplies IFINDEX/WDEV/name/type/MAC identities, not UP state.
 No radio or clock is reconfigured. No frames are registered or transmitted.
 Absent attributes mean not advertised/unavailable, not a hardware verdict.
-PMSR/FTM nested attributes are unmodeled and printed as raw payload hex.
+PMSR/FTM capabilities are decoded; peers/results and unknowns stay raw.
+Privacy: output includes MAC addresses and identities; redact before sharing.
 Build with the default tokio_socket feature to query the kernel.
 ";
 
@@ -121,11 +125,15 @@ fn summary(id: u32, advertisement: &Advertisement) -> String {
                 ftm_responder |=
                     features.contains(&Nl80211ExtFeature::EnableFtmResponder);
             }
+            Nl80211Attr::PeerMeasurements(attributes) => {
+                pmsr_seen = true;
+                lines.extend(pmsr::lines(attributes));
+            }
             Nl80211Attr::Other(raw) => {
                 // AUTHORITY: src/timing/mod.rs. nl80211.h enum nl80211_attrs:
                 // FTM_RESPONDER=270, FTM_RESPONDER_STATS=271,
-                // PEER_MEASUREMENTS=273. nl80211.c:2676 emits the PMSR nest
-                // without NLA_F_NESTED. Preserve flags and payload verbatim.
+                // PEER_MEASUREMENTS=273. Keep explicitly raw envelopes
+                // inspectable too, without claiming decoded capability data.
                 let kind = raw.kind() & 0x3fff;
                 if matches!(kind, 270 | 271 | 273) {
                     pmsr_seen |= kind == 273;
@@ -161,14 +169,9 @@ fn summary(id: u32, advertisement: &Advertisement) -> String {
             presence(commands_seen, commands.contains(&command))
         ));
     }
-    lines.push(format!(
-        "  PMSR capability decoding: unmodeled; PEER_MEASUREMENTS {}",
-        if pmsr_seen {
-            "raw payload above"
-        } else {
-            "not advertised (attribute absent)"
-        }
-    ));
+    if !pmsr_seen {
+        lines.push("  PMSR capabilities: unavailable; PEER_MEASUREMENTS not advertised (attribute absent)".into());
+    }
     lines.push("  Advertisements are not runtime validation; command omission is not proof of unsupported hardware.".into());
     lines.join("\n")
 }
@@ -176,6 +179,8 @@ fn summary(id: u32, advertisement: &Advertisement) -> String {
 #[cfg(feature = "tokio_socket")]
 async fn inspect(filter: Option<u32>) -> anyhow::Result<()> {
     use futures::{StreamExt, TryStreamExt};
+
+    println!("Privacy: output includes MAC addresses and identities; redact before sharing.");
 
     let (connection, handle, mut unsolicited) = wl_nl80211::new_connection()
         .context("nl80211 connection unavailable (not a support verdict)")?;
@@ -311,13 +316,11 @@ mod tests {
         let first = summary(1, &wiphys[&1]);
         assert!(first.contains("MAX_HW_TIMESTAMP_PEERS: 1"));
         assert!(first.contains("raw type 0x8111, payload hex: 04000100"));
-        assert!(
-            first.contains("unmodeled; PEER_MEASUREMENTS raw payload above")
-        );
+        assert!(first.contains("unmodeled attr 273"));
         let second = summary(2, &wiphys[&2]);
         assert!(second.contains("MAX_HW_TIMESTAMP_PEERS: not advertised"));
         assert!(second.contains("ENABLE_FTM_RESPONDER: unavailable"));
-        assert!(!second.contains("raw payload above"));
+        assert!(second.contains("PMSR capabilities: unavailable"));
     }
 
     #[test]

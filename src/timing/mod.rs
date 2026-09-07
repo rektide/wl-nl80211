@@ -19,6 +19,12 @@
 
 mod handle;
 mod hw_timestamp;
+pub mod pmsr;
 
 pub use self::handle::Nl80211TimingHandle;
 pub use self::hw_timestamp::{Nl80211HwTimestamp, Nl80211HwTimestampRequest};
+pub use self::pmsr::{
+    Nl80211PmsrAttr, Nl80211PmsrFtmCapabilityAttr,
+    Nl80211PmsrFtmRangingTypeCapabilityAttr, Nl80211PmsrFtmRoleCapabilityAttr,
+    Nl80211PmsrTypeCapabilities,
+};

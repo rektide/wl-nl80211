@@ -50,7 +50,7 @@ use crate::{
     Nl80211IfaceFrameType, Nl80211InterfaceType, Nl80211InterfaceTypes,
     Nl80211KeyAttr, Nl80211MloLink, Nl80211NanCapabilitiesAttr,
     Nl80211NanConfigAttr, Nl80211NanFunctionAttr, Nl80211NanMatchAttr,
-    Nl80211NanPeerMap, Nl80211RekeyData, Nl80211ScanFlags,
+    Nl80211NanPeerMap, Nl80211PmsrAttr, Nl80211RekeyData, Nl80211ScanFlags,
     Nl80211SchedScanMatch, Nl80211SchedScanPlan, Nl80211StationFlagUpdate,
     Nl80211StationFlags, Nl80211StationInfo, Nl80211SurveyInfo,
     Nl80211TransmitQueueStat, Nl80211UseMfp, Nl80211WowlanTriggersSupport,
@@ -461,7 +461,7 @@ const NL80211_ATTR_HE_CAPABILITY: u16 = 269;
 // const NL80211_ATTR_FTM_RESPONDER:u16 = 270;
 // const NL80211_ATTR_FTM_RESPONDER_STATS:u16 = 271;
 // const NL80211_ATTR_TIMEOUT:u16 = 272;
-// const NL80211_ATTR_PEER_MEASUREMENTS:u16 = 273;
+const NL80211_ATTR_PEER_MEASUREMENTS: u16 = 273;
 // const NL80211_ATTR_AIRTIME_WEIGHT:u16 = 274;
 // const NL80211_ATTR_STA_TX_POWER_SETTING:u16 = 275;
 // const NL80211_ATTR_STA_TX_POWER:u16 = 276;
@@ -681,6 +681,10 @@ pub enum Nl80211Attr {
     /// Zero-length flag enabling TM/FTM hardware timestamping with
     /// `NL80211_CMD_SET_HW_TIMESTAMP`. Omit this attribute to disable it.
     HwTimestampEnabled,
+    /// Shared PMSR envelope. Capability fields are typed; PEERS and its
+    /// request/result content remain raw Other attributes, not capabilities.
+    /// Canonical emission has no NLA_F_NESTED, following the kernel emitter.
+    PeerMeasurements(Vec<Nl80211PmsrAttr>),
     /// Basic Service Set (BSS)
     Bss(Vec<Nl80211BssInfo>),
     ScanSsids(Vec<String>),
@@ -955,6 +959,7 @@ impl Nla for Nl80211Attr {
             Self::NanMatch(v) => v.as_slice().buffer_len(),
             Self::NanConfig(v) => v.as_slice().buffer_len(),
             Self::NanCapabilities(v) => v.as_slice().buffer_len(),
+            Self::PeerMeasurements(v) => v.as_slice().buffer_len(),
             Self::NanChannel(v) => v.as_slice().buffer_len(),
             Self::NanPeerMaps(v) => v.as_slice().buffer_len(),
             Self::NanAvailability(v) | Self::NanUlw(v) => v.len(),
@@ -1135,6 +1140,7 @@ impl Nla for Nl80211Attr {
             Self::MaxNumAkmSuites(_) => NL80211_ATTR_MAX_NUM_AKM_SUITES,
             Self::MaxHwTimestampPeers(_) => NL80211_ATTR_MAX_HW_TIMESTAMP_PEERS,
             Self::HwTimestampEnabled => NL80211_ATTR_HW_TIMESTAMP_ENABLED,
+            Self::PeerMeasurements(_) => NL80211_ATTR_PEER_MEASUREMENTS,
             Self::Bss(_) => NL80211_ATTR_BSS,
             Self::ScanSsids(_) => NL80211_ATTR_SCAN_SSIDS,
             Self::ScanFlags(_) => NL80211_ATTR_SCAN_FLAGS,
@@ -1338,6 +1344,7 @@ impl Nla for Nl80211Attr {
             Self::NanMatch(v) => v.as_slice().emit(buffer),
             Self::NanConfig(v) => v.as_slice().emit(buffer),
             Self::NanCapabilities(v) => v.as_slice().emit(buffer),
+            Self::PeerMeasurements(v) => v.as_slice().emit(buffer),
             Self::NanChannel(v) => v.as_slice().emit(buffer),
             Self::NanPeerMaps(v) => v.as_slice().emit(buffer),
             Self::NanAvailability(v) | Self::NanUlw(v) => {
@@ -1468,6 +1475,9 @@ impl<'a, T: AsRef<[u8]> + ?Sized> Parseable<NlaBuffer<&'a T>> for Nl80211Attr {
                 ))?)
             }
             NL80211_ATTR_RECEIVE_MULTICAST => Self::ReceiveMulticast,
+            NL80211_ATTR_PEER_MEASUREMENTS => Self::PeerMeasurements(
+                crate::timing::pmsr::parse_nlas(payload, "invalid NL80211_ATTR_PEER_MEASUREMENTS")?,
+            ),
             NL80211_ATTR_HW_TIMESTAMP_ENABLED => {
                 if !payload.is_empty() {
                     return Err(format!(
