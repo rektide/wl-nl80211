@@ -235,6 +235,50 @@ claim was validated for these new examples.
 
 # Cold-start handoff and remaining work
 
+Final code commits: **`eeb428a3`** adds the bounded recorder/replay and public
+TX-routing correction; **`32b888f6`** fixes short bodies to remain indeterminate
+evidence rather than proven filter mismatches. Both preserve their predecessors
+and include `wifi-ptp-now:wiptpn-modern-mgmt-observe` in their commit bodies.
+
+## Exact verification results
+
+The complete matrix below ran on `eeb428a3`; the final two-file short-body
+correction reran all management tests in all three feature configurations and
+default/no-default example clippy, with the same passing counts and no warnings.
+No live capture command, membership or registration was executed.
+
+| Check | Result |
+|---|---|
+| `cargo test --lib frame_` after fixture extraction | **17 passed**, 155 filtered |
+| `cargo nextest run --all-targets --status-level fail --final-status-level fail` | **189 passed**, 0 skipped, 13 binaries |
+| `cargo nextest run --no-default-features --lib --status-level fail --final-status-level fail` | **171 passed**, 0 skipped |
+| `cargo nextest run --no-default-features --features smol_socket --lib --status-level fail --final-status-level fail` | **171 passed**, 0 skipped |
+| `cargo test --example management` | **11 passed** |
+| `cargo test --no-default-features --example management` | **10 passed** |
+| `cargo test --no-default-features --features smol_socket --example management` | **10 passed** |
+| `cargo test --doc` | **2 passed** |
+| `cargo check --examples` | pass |
+| `cargo clippy --all-targets -- -D warnings` | pass |
+| `cargo clippy --no-default-features --lib -- -D warnings` | pass |
+| `cargo clippy --no-default-features --features smol_socket --lib -- -D warnings` | pass |
+| `cargo clippy --no-default-features --example management -- -D warnings` | pass |
+| `cargo check --no-default-features --features smol_socket --example management` | pass; live mode still requires tokio_socket |
+| Default and no-default `management --help`, plus `management capture --help` | pass without opening a netlink socket |
+| CLI `fixture --output ...` then `replay --input ... --output ...` | pass, eight records; same replay passes without default features |
+| Independent Node `JSON.parse` / `BigInt` verification | exact >2^53 host/device/cookie values; all eight replay originals deep-equal input records; file mode **0600** |
+| Targeted rustfmt check over changed Rust files | pass |
+| Full `cargo fmt --all -- --check` | fails only on existing unchanged wrapping in `src/nan/schedule.rs:128` and `src/tests/nan_event.rs:3` |
+
+The first no-default/smol test runs warned about an unused phase accessor; the
+final regression directly tests that accessor and removes the warning without
+suppressing it. Strict rustdoc's previously documented unrelated broken links
+were not repaired or relabeled as passing. The retained current-trunk source
+subset does **not** contain `mlme.c`; its registration hazard is therefore cited
+to the inspected exact local `66498c75...` pin, not claimed freshly compared to
+trunk. No additional fetching/investigation was commissioned at the cost gate.
+
+## Resume only after the parent gate
+
 1. Start in **`/home/rektide/src/wl-nl80211-timing`**, not the preserved NAN
    workspace. Read this report and [README](/README.md). Canonical tracker remains
    `wifi-ptp-now:wiptpn-modern-mgmt-observe`; no local tracker or bookmark changes.
