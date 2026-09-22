@@ -1,4 +1,22 @@
 # Changelog
+
+## Unreleased
+
+### Breaking changes
+ - Replace the lossy `Nl80211Event::Frame(Ieee80211Frame)` and
+   `Nl80211Event::Unknown(Nl80211Command)` variants with lossless
+   `FrameReceived`, `FrameTxStatus`, and `Unmodeled(Nl80211Message)` events.
+   Raw frame bytes and original attributes are authoritative; parsed IEEE
+   frames remain available through `parsed_frame()` helpers.
+
+### New features
+ - Add `Nl80211InterfaceId` for exactly-one IFINDEX/WDEV request targeting and
+   WDEV-aware management-frame TX, registration, and wait cancellation.
+ - Add management-frame duration, no-ACK-wait, multicast registration, RX
+   metadata, cookie/ACK correlation, and hardware timestamp attributes.
+ - Document that frame registration and owner-unicast events belong to the
+   submitting netlink socket, whose receiver must remain alive and drained.
+
 ## [0.7.0] - 2026-08-18
 ### Breaking changes
  - Use latest rust-netlink crates. (69931a9)

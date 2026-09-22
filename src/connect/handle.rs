@@ -5,9 +5,9 @@ use crate::{
     Nl80211ConnectRequest, Nl80211ControlPortFrameRequest, Nl80211CqmRequest,
     Nl80211DelPmkRequest, Nl80211DelPmksaRequest, Nl80211DisconnectRequest,
     Nl80211ExternalAuthRequest, Nl80211FlushPmksaRequest, Nl80211FrameRequest,
-    Nl80211Handle, Nl80211KeyRequest, Nl80211RegisterFrameRequest,
-    Nl80211RekeyOffloadRequest, Nl80211SetPmkRequest, Nl80211SetPmksaRequest,
-    Nl80211WowlanRequest,
+    Nl80211FrameWaitCancelRequest, Nl80211Handle, Nl80211KeyRequest,
+    Nl80211RegisterFrameRequest, Nl80211RekeyOffloadRequest,
+    Nl80211SetPmkRequest, Nl80211SetPmksaRequest, Nl80211WowlanRequest,
 };
 
 /// A handle to send connection management commands (`NL80211_CMD_CONNECT` and
@@ -109,6 +109,14 @@ impl Nl80211ConnectionHandle {
         attributes: Vec<Nl80211Attr>,
     ) -> Nl80211RegisterFrameRequest {
         Nl80211RegisterFrameRequest::new(self.0.clone(), attributes)
+    }
+
+    /// Cancel a pending management-frame wait by transmit cookie.
+    pub fn cancel_frame_wait(
+        &mut self,
+        attributes: Vec<Nl80211Attr>,
+    ) -> Nl80211FrameWaitCancelRequest {
+        Nl80211FrameWaitCancelRequest::new(self.0.clone(), attributes)
     }
 
     /// Transmit an EAPOL control port frame (`NL80211_CMD_CONTROL_PORT_FRAME`).

@@ -60,7 +60,8 @@ pub use self::connect::{
     Nl80211ControlPortFrameRequest, Nl80211DelPmkRequest,
     Nl80211DelPmksaRequest, Nl80211Disconnect, Nl80211DisconnectRequest,
     Nl80211ExternalAuth, Nl80211ExternalAuthAction, Nl80211ExternalAuthRequest,
-    Nl80211FlushPmksaRequest, Nl80211Frame, Nl80211FrameRequest, Nl80211Pmk,
+    Nl80211FlushPmksaRequest, Nl80211Frame, Nl80211FrameRequest,
+    Nl80211FrameWaitCancel, Nl80211FrameWaitCancelRequest, Nl80211Pmk,
     Nl80211Pmksa, Nl80211RegisterFrame, Nl80211RegisterFrameRequest,
     Nl80211SetPmkRequest, Nl80211SetPmksaRequest, Nl80211UseMfp,
     Nl80211WpaVersions,
@@ -107,7 +108,8 @@ pub use self::element::{
 pub use self::error::Nl80211Error;
 pub use self::event::{
     Nl80211Event, Nl80211EventAssociated, Nl80211EventAuthenticated,
-    Nl80211EventRekeyOffload,
+    Nl80211EventRekeyOffload, Nl80211FrameReceivedEvent,
+    Nl80211FrameTxStatusEvent,
 };
 pub use self::event_status::{Ieee80211ReasonCode, Ieee80211StatusCode};
 pub use self::ext_cap::{
@@ -136,7 +138,7 @@ pub use self::iface::{
     Nl80211IfaceComb, Nl80211IfaceCombAttribute, Nl80211IfaceCombLimit,
     Nl80211IfaceCombLimitAttribute, Nl80211Interface,
     Nl80211InterfaceDeleteRequest, Nl80211InterfaceGetRequest,
-    Nl80211InterfaceHandle, Nl80211InterfaceNewRequest,
+    Nl80211InterfaceHandle, Nl80211InterfaceId, Nl80211InterfaceNewRequest,
     Nl80211InterfaceSetRequest, Nl80211InterfaceType,
     Nl80211InterfaceVendorRequest, Nl80211NewInterface, Nl80211Vendor,
 };

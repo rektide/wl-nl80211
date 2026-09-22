@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 use genetlink::message::RawGenlMessage;
-use netlink_packet_core::{NetlinkMessage, NetlinkPayload};
+use netlink_packet_core::{DecodeError, NetlinkMessage, NetlinkPayload};
 
 use crate::event_status::{Ieee80211ReasonCode, Ieee80211StatusCode};
 use crate::{
@@ -10,6 +10,60 @@ use crate::{
     Nl80211Message, Nl80211RekeyData, Nl80211WowlanTriggersSupport,
     Nl80211WowlanWakeup, ETH_ALEN,
 };
+
+/// A management frame received through `NL80211_CMD_FRAME`.
+///
+/// `frame` and `attributes` are authoritative. Parsing the IEEE frame is an
+/// optional view and never removes malformed or not-yet-modelled bytes.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Nl80211FrameReceivedEvent {
+    pub if_index: Option<u32>,
+    pub wdev: Option<u64>,
+    pub frequency_mhz: Option<u32>,
+    /// Positive kHz remainder accompanying `frequency_mhz`.
+    pub frequency_offset_khz: Option<u32>,
+    pub signal_dbm: Option<i32>,
+    pub rx_mgmt_flags: Option<u32>,
+    /// ACK transmit time in nanoseconds of the device clock.
+    pub tx_hw_timestamp: Option<u64>,
+    /// Frame receive time in nanoseconds of the device clock.
+    pub rx_hw_timestamp: Option<u64>,
+    /// Complete raw IEEE 802.11 frame bytes.
+    pub frame: Vec<u8>,
+    /// Complete original attribute list, including unknown attributes.
+    pub attributes: Vec<Nl80211Attr>,
+}
+
+impl Nl80211FrameReceivedEvent {
+    /// Parse the retained raw frame without changing the authoritative bytes.
+    pub fn parsed_frame(&self) -> Result<Ieee80211Frame, DecodeError> {
+        Ieee80211Frame::parse(&self.frame)
+    }
+}
+
+/// Transmission status for a management frame sent with `NL80211_CMD_FRAME`.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Nl80211FrameTxStatusEvent {
+    pub if_index: Option<u32>,
+    pub wdev: Option<u64>,
+    pub cookie: Option<u64>,
+    pub acknowledged: bool,
+    /// Frame transmit time in nanoseconds of the device clock.
+    pub tx_hw_timestamp: Option<u64>,
+    /// ACK receive time in nanoseconds of the device clock.
+    pub rx_hw_timestamp: Option<u64>,
+    /// Complete raw IEEE 802.11 frame bytes.
+    pub frame: Vec<u8>,
+    /// Complete original attribute list, including unknown attributes.
+    pub attributes: Vec<Nl80211Attr>,
+}
+
+impl Nl80211FrameTxStatusEvent {
+    /// Parse the retained raw frame without changing the authoritative bytes.
+    pub fn parsed_frame(&self) -> Result<Ieee80211Frame, DecodeError> {
+        Ieee80211Frame::parse(&self.frame)
+    }
+}
 
 /// `NL80211_CMD_AUTHENTICATE` event.
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -47,8 +101,12 @@ pub struct Nl80211EventRekeyOffload {
     pub replay_ctr: [u8; 8],
 }
 
-/// A multicast nl80211 event received from the kernel, e.g. on the `mlme`,
-/// `scan` or `config` groups (see [`crate::new_multicast_connection`]).
+/// An unsolicited nl80211 event received from the kernel.
+///
+/// Events may arrive through a multicast group or through owner-unicast on the
+/// socket that submitted an operation or frame registration. Management-frame
+/// registrations are socket-owned: callers must drain the receiver associated
+/// with that same socket and keep it alive for as long as delivery is needed.
 #[derive(Debug, PartialEq, Eq, Clone)]
 #[non_exhaustive]
 pub enum Nl80211Event {
@@ -64,8 +122,10 @@ pub enum Nl80211Event {
     Deauthenticated(Ieee80211ReasonCode),
     /// `NL80211_CMD_DISASSOCIATE` event.
     Disassociated(Ieee80211ReasonCode),
-    /// `NL80211_CMD_FRAME` event: a received management frame.
-    Frame(Ieee80211Frame),
+    /// `NL80211_CMD_FRAME` received-frame event preserving RX metadata.
+    FrameReceived(Nl80211FrameReceivedEvent),
+    /// `NL80211_CMD_FRAME_TX_STATUS` event preserving correlation metadata.
+    FrameTxStatus(Nl80211FrameTxStatusEvent),
     /// `NL80211_CMD_CONTROL_PORT_FRAME` event.
     ControlPortFrame(Ieee80211EapolFrame),
     /// `NL80211_CMD_PORT_AUTHORIZED` event.
@@ -83,16 +143,16 @@ pub enum Nl80211Event {
     /// `NL80211_CMD_SET_REKEY_OFFLOAD` notification: the driver/firmware
     /// rekeyed the GTK on its own.
     RekeyOffload(Nl80211EventRekeyOffload),
-    /// Any other command.
-    Unknown(Nl80211Command),
+    /// Any unmodelled event, preserving its command and complete attributes.
+    Unmodeled(Nl80211Message),
 }
 
 impl Nl80211Event {
-    /// Parse a raw netlink message received from the nl80211 multicast
-    /// groups into a typed event.
+    /// Parse a raw unsolicited netlink message into a typed event.
     ///
     /// The `NetlinkMessage<RawGenlMessage>` values come from the
-    /// `UnboundedReceiver` returned by [`crate::new_multicast_connection`].
+    /// `UnboundedReceiver` returned by [`crate::new_connection`] or
+    /// [`crate::new_multicast_connection`].
     /// Returns `None` when the message is a netlink error or cannot be
     /// parsed as an nl80211 message.
     pub fn parse(msg: NetlinkMessage<RawGenlMessage>) -> Option<Nl80211Event> {
@@ -119,22 +179,23 @@ impl Nl80211Event {
                             Nl80211Command::Deauthenticate => {
                                 attr_frame_reason(&nl_msg)
                                     .map(Nl80211Event::Deauthenticated)
-                                    .or(Some(Nl80211Event::Unknown(
-                                        Nl80211Command::Deauthenticate,
-                                    )))
+                                    .or(Some(Nl80211Event::Unmodeled(nl_msg)))
                             }
                             Nl80211Command::Disassociate => {
                                 attr_frame_reason(&nl_msg)
                                     .map(Nl80211Event::Disassociated)
-                                    .or(Some(Nl80211Event::Unknown(
-                                        Nl80211Command::Disassociate,
-                                    )))
+                                    .or(Some(Nl80211Event::Unmodeled(nl_msg)))
                             }
-                            Nl80211Command::Frame => attr_frame(&nl_msg)
-                                .and_then(|frame| {
-                                    Ieee80211Frame::parse(&frame).ok()
-                                })
-                                .map(Nl80211Event::Frame),
+                            Nl80211Command::Frame => Some(
+                                parse_frame_received(&nl_msg)
+                                    .map(Nl80211Event::FrameReceived)
+                                    .unwrap_or(Nl80211Event::Unmodeled(nl_msg)),
+                            ),
+                            Nl80211Command::FrameTxStatus => Some(
+                                parse_frame_tx_status(&nl_msg)
+                                    .map(Nl80211Event::FrameTxStatus)
+                                    .unwrap_or(Nl80211Event::Unmodeled(nl_msg)),
+                            ),
                             Nl80211Command::PortAuthorized => {
                                 Some(Nl80211Event::PortAuthorized)
                             }
@@ -166,9 +227,7 @@ impl Nl80211Event {
                             Nl80211Command::SetRekeyOffload => {
                                 parse_rekey_offload(&nl_msg)
                                     .map(Nl80211Event::RekeyOffload)
-                                    .or(Some(Nl80211Event::Unknown(
-                                        Nl80211Command::SetRekeyOffload,
-                                    )))
+                                    .or(Some(Nl80211Event::Unmodeled(nl_msg)))
                             }
                             // The kernel also uses SET_WOWLAN as a wakeup
                             // notification; without the wakeup attribute
@@ -177,11 +236,9 @@ impl Nl80211Event {
                             Nl80211Command::SetWowlan => {
                                 attr_wowlan_wakeup(&nl_msg)
                                     .map(Nl80211Event::WowlanWakeup)
-                                    .or(Some(Nl80211Event::Unknown(
-                                        Nl80211Command::SetWowlan,
-                                    )))
+                                    .or(Some(Nl80211Event::Unmodeled(nl_msg)))
                             }
-                            other => Some(Nl80211Event::Unknown(other)),
+                            _ => Some(Nl80211Event::Unmodeled(nl_msg)),
                         }
                     }
                     Err(e) => {
@@ -240,6 +297,78 @@ fn attr_frame(msg: &Nl80211Message) -> Option<Vec<u8>> {
         Nl80211Attr::Frame(frame) => Some(frame.clone()),
         _ => None,
     })
+}
+
+fn parse_frame_received(
+    msg: &Nl80211Message,
+) -> Option<Nl80211FrameReceivedEvent> {
+    let frame = attr_frame(msg)?;
+    let mut event = Nl80211FrameReceivedEvent {
+        if_index: None,
+        wdev: None,
+        frequency_mhz: None,
+        frequency_offset_khz: None,
+        signal_dbm: None,
+        rx_mgmt_flags: None,
+        tx_hw_timestamp: None,
+        rx_hw_timestamp: None,
+        frame,
+        attributes: msg.attributes.clone(),
+    };
+    for attr in &msg.attributes {
+        match attr {
+            Nl80211Attr::IfIndex(value) => event.if_index = Some(*value),
+            Nl80211Attr::Wdev(value) => event.wdev = Some(*value),
+            Nl80211Attr::WiphyFreq(value) => event.frequency_mhz = Some(*value),
+            Nl80211Attr::WiphyFreqOffset(value) => {
+                event.frequency_offset_khz = Some(*value)
+            }
+            Nl80211Attr::RxSignalDbm(value) => event.signal_dbm = Some(*value),
+            Nl80211Attr::RxMgmtFlags(value) => {
+                event.rx_mgmt_flags = Some(*value)
+            }
+            Nl80211Attr::TxHwTimestamp(value) => {
+                event.tx_hw_timestamp = Some(*value)
+            }
+            Nl80211Attr::RxHwTimestamp(value) => {
+                event.rx_hw_timestamp = Some(*value)
+            }
+            _ => {}
+        }
+    }
+    Some(event)
+}
+
+fn parse_frame_tx_status(
+    msg: &Nl80211Message,
+) -> Option<Nl80211FrameTxStatusEvent> {
+    let frame = attr_frame(msg)?;
+    let mut event = Nl80211FrameTxStatusEvent {
+        if_index: None,
+        wdev: None,
+        cookie: None,
+        acknowledged: false,
+        tx_hw_timestamp: None,
+        rx_hw_timestamp: None,
+        frame,
+        attributes: msg.attributes.clone(),
+    };
+    for attr in &msg.attributes {
+        match attr {
+            Nl80211Attr::IfIndex(value) => event.if_index = Some(*value),
+            Nl80211Attr::Wdev(value) => event.wdev = Some(*value),
+            Nl80211Attr::Cookie(value) => event.cookie = Some(*value),
+            Nl80211Attr::Ack => event.acknowledged = true,
+            Nl80211Attr::TxHwTimestamp(value) => {
+                event.tx_hw_timestamp = Some(*value)
+            }
+            Nl80211Attr::RxHwTimestamp(value) => {
+                event.rx_hw_timestamp = Some(*value)
+            }
+            _ => {}
+        }
+    }
+    Some(event)
 }
 
 fn attr_wowlan_wakeup(

@@ -409,10 +409,13 @@ fn test_deauthenticated_without_frame_is_unknown() {
         0x00, 0x00, 0x00, 0x00, 0x27, 0x01, 0x00, 0x00, 0x08, 0x00, 0x01, 0x00,
         0xe2, 0x00, 0x00, 0x00, 0x08, 0x00, 0x03, 0x00, 0x0a, 0x03, 0x00, 0x00,
     ];
-    assert_eq!(
-        Nl80211Event::Unknown(Nl80211Command::Deauthenticate),
-        parse_event(&raw).expect("parse event")
-    );
+    match parse_event(&raw).expect("parse event") {
+        Nl80211Event::Unmodeled(message) => {
+            assert_eq!(Nl80211Command::Deauthenticate, message.cmd);
+            assert_eq!(2, message.attributes.len());
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
 }
 
 // NL80211_CMD_SET_WOWLAN (74) wake notification in the shape emitted by
@@ -482,10 +485,13 @@ fn test_set_wowlan_without_triggers_is_unknown() {
         0x00, 0x00, 0x00, 0x00, 0x4a, 0x01, 0x00, 0x00, 0x08, 0x00, 0x01, 0x00,
         0x12, 0x00, 0x00, 0x00, 0x08, 0x00, 0x03, 0x00, 0xd3, 0x01, 0x00, 0x00,
     ];
-    assert_eq!(
-        Nl80211Event::Unknown(Nl80211Command::SetWowlan),
-        parse_event(&raw).expect("parse event")
-    );
+    match parse_event(&raw).expect("parse event") {
+        Nl80211Event::Unmodeled(message) => {
+            assert_eq!(Nl80211Command::SetWowlan, message.cmd);
+            assert_eq!(2, message.attributes.len());
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
 }
 
 // NL80211_CMD_FRAME event: a probe request received by hostapd while the
@@ -512,13 +518,17 @@ fn test_captured_frame_event() {
         0xff, 0x07, 0x98, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x00, 0x00,
     ];
     match parse_event(&raw).expect("parse event") {
-        Nl80211Event::Frame(Ieee80211Frame::Other(frame)) => {
-            let raw = &frame.raw;
+        Nl80211Event::FrameReceived(event) => {
+            let raw = &event.frame;
             assert_eq!(125, raw.len());
             // Probe request: management subtype 4, broadcast DA.
             assert_eq!(&raw[0..2], &[0x40, 0x00]);
             // First IE (supported rates) follows the 26-byte frame header.
             assert_eq!(&raw[26..28], &[0x01, 0x08]);
+            assert!(matches!(
+                event.parsed_frame().expect("parse frame view"),
+                Ieee80211Frame::Other(_)
+            ));
         }
         other => panic!("unexpected event: {other:?}"),
     }
@@ -648,10 +658,9 @@ fn test_captured_new_scan_results_event() {
     );
 }
 
-// An event command the enum does not model (NL80211_CMD_FRAME_TX_STATUS)
-// falls back to `Unknown`.
+// TX status preserves its correlation metadata and original attributes.
 #[test]
-fn test_captured_unknown_event() {
+fn test_captured_frame_tx_status_event() {
     let raw = vec![
         0x64, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x3c, 0x01, 0x00, 0x00, 0x08, 0x00, 0x01, 0x00,
@@ -663,10 +672,17 @@ fn test_captured_unknown_event() {
         0x0c, 0x00, 0x58, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x04, 0x00, 0x5c, 0x00,
     ];
-    assert_eq!(
-        Nl80211Event::Unknown(Nl80211Command::FrameTxStatus),
-        parse_event(&raw).expect("parse event")
-    );
+    match parse_event(&raw).expect("parse event") {
+        Nl80211Event::FrameTxStatus(event) => {
+            assert_eq!(Some(471), event.if_index);
+            assert_eq!(Some(90_194_313_217), event.wdev);
+            assert_eq!(Some(2), event.cookie);
+            assert!(event.acknowledged);
+            assert_eq!(30, event.frame.len());
+            assert_eq!(6, event.attributes.len());
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
 }
 
 /// Wrap an `Nl80211Message` the way the kernel sends it: a genl header
@@ -720,7 +736,7 @@ fn test_rekey_offload_without_replay_counter() {
         ],
     };
     assert_eq!(
-        Nl80211Event::Unknown(Nl80211Command::SetRekeyOffload),
+        Nl80211Event::Unmodeled(msg.clone()),
         Nl80211Event::parse(wrap_event(msg)).expect("parse event")
     );
 
@@ -734,7 +750,7 @@ fn test_rekey_offload_without_replay_counter() {
         ],
     };
     assert_eq!(
-        Nl80211Event::Unknown(Nl80211Command::SetRekeyOffload),
+        Nl80211Event::Unmodeled(msg.clone()),
         Nl80211Event::parse(wrap_event(msg)).expect("parse event")
     );
 
@@ -744,7 +760,7 @@ fn test_rekey_offload_without_replay_counter() {
         attributes: vec![Nl80211Attr::IfIndex(7)],
     };
     assert_eq!(
-        Nl80211Event::Unknown(Nl80211Command::SetRekeyOffload),
+        Nl80211Event::Unmodeled(msg.clone()),
         Nl80211Event::parse(wrap_event(msg)).expect("parse event")
     );
 }

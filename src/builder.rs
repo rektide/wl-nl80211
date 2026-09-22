@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 
 use netlink_packet_core::Nla;
 
-use crate::Nl80211Attr;
+use crate::{Nl80211Attr, Nl80211InterfaceId};
 
 #[derive(Debug)]
 pub struct Nl80211AttrsBuilder<T> {
@@ -59,7 +59,15 @@ impl<T> Nl80211AttrsBuilder<T> {
     }
 
     pub fn if_index(self, if_index: u32) -> Self {
-        self.replace(Nl80211Attr::IfIndex(if_index))
+        self.interface_id(Nl80211InterfaceId::IfIndex(if_index))
+    }
+
+    /// Address a request by exactly one interface index or wireless-device
+    /// identifier. Any previously configured interface identity is removed.
+    pub fn interface_id(self, interface: Nl80211InterfaceId) -> Self {
+        self.remove(Nl80211Attr::IfIndex(0).kind())
+            .remove(Nl80211Attr::Wdev(0).kind())
+            .replace(interface.into_attr())
     }
 
     pub fn ssid(self, ssid: &str) -> Self {
