@@ -9,15 +9,15 @@ generated: { by: model:openai/gpt-5.6-sol-medium, at: 2026-09-22 }
 stale_after: 2026-12-22
 sources:
   - id: foundation-map
-    resource: file:///home/rektide/src/wifi-p2p-rs/design/foundation/init0.gpt56l.md
+    resource: https://github.com/rektide/wifi-p2p-rs/blob/main/design/foundation/init0.gpt56l.md
     title: Wi-Fi P2P foundation contribution map
     author: model:openai/gpt-5.6-luna-xhigh
   - id: shared-boundaries
-    resource: file:///home/rektide/src/wifi-p2p-rs/design/foundation/shared-research-syn0.gpt56l.md
+    resource: https://github.com/rektide/wifi-p2p-rs/blob/main/design/foundation/shared-research-syn0.gpt56l.md
     title: Shared 802.11 schema research synthesis
     author: model:openai/gpt-5.6-luna-xhigh
   - id: wnn-donor
-    resource: file:///home/rektide/src/wl-nl80211-nan
+    resource: https://github.com/rust-netlink/wl-nl80211/tree/nan
     title: WNN generic interface and frame transport donor
 ---
 
@@ -161,10 +161,10 @@ transport landed here without introducing protocol policy into WNW.
 
 ## Cross-references
 
-* [`wifi-p2p-rs` foundation map](file:///home/rektide/src/wifi-p2p-rs/design/foundation/init0.gpt56l.md#L463-L554)
+* [`rektide/wifi-p2p-rs` foundation map](https://github.com/rektide/wifi-p2p-rs/blob/main/design/foundation/init0.gpt56l.md#L463-L554)
   defines the generic donor seams, staged slices, and explicit exclusions this
   implementation follows.
-* [Shared research synthesis](file:///home/rektide/src/wifi-p2p-rs/design/foundation/shared-research-syn0.gpt56l.md#L61-L161)
+* [`rektide/wifi-p2p-rs` shared research synthesis](https://github.com/rektide/wifi-p2p-rs/blob/main/design/foundation/shared-research-syn0.gpt56l.md#L61-L161)
   confirms that WNW remains Linux transport rather than a protocol/schema
   engine and identifies this target/event seam as the immediate implementation
   lane.

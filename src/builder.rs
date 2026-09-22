@@ -64,10 +64,15 @@ impl<T> Nl80211AttrsBuilder<T> {
 
     /// Address a request by exactly one interface index or wireless-device
     /// identifier. Any previously configured interface identity is removed.
+    ///
+    /// Because this generic builder also exposes [`Self::append`] and
+    /// [`Self::remove`], callers can subsequently violate this invariant.
+    /// Management-frame requests therefore enforce exactly one identity again
+    /// at message construction and immediately before sending.
     pub fn interface_id(self, interface: Nl80211InterfaceId) -> Self {
         self.remove(Nl80211Attr::IfIndex(0).kind())
             .remove(Nl80211Attr::Wdev(0).kind())
-            .replace(interface.into_attr())
+            .replace(interface.into())
     }
 
     pub fn ssid(self, ssid: &str) -> Self {

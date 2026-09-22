@@ -16,6 +16,13 @@
    metadata, cookie/ACK correlation, and hardware timestamp attributes.
  - Document that frame registration and owner-unicast events belong to the
    submitting netlink socket, whose receiver must remain alive and drained.
+ - Preserve malformed raw generic-netlink events, decode diagnostics, netlink
+   error payloads, and overrun notifications as typed `Nl80211Event` variants.
+
+### Bug fixes
+ - Validate that FRAME, REGISTER_FRAME, and FRAME_WAIT_CANCEL requests contain
+   exactly one IFINDEX or WDEV target immediately before sending; invalid
+   attribute vectors now yield `Nl80211Error::InvalidInterfaceTarget`.
 
 ## [0.7.0] - 2026-08-18
 ### Breaking changes

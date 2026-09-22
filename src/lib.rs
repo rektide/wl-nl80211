@@ -109,7 +109,7 @@ pub use self::error::Nl80211Error;
 pub use self::event::{
     Nl80211Event, Nl80211EventAssociated, Nl80211EventAuthenticated,
     Nl80211EventRekeyOffload, Nl80211FrameReceivedEvent,
-    Nl80211FrameTxStatusEvent,
+    Nl80211FrameTxStatusEvent, Nl80211MalformedEvent,
 };
 pub use self::event_status::{Ieee80211ReasonCode, Ieee80211StatusCode};
 pub use self::ext_cap::{

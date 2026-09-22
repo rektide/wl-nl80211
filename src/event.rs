@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 use genetlink::message::RawGenlMessage;
-use netlink_packet_core::{DecodeError, NetlinkMessage, NetlinkPayload};
+use netlink_packet_core::{
+    DecodeError, ErrorMessage, NetlinkMessage, NetlinkPayload,
+};
 
 use crate::event_status::{Ieee80211ReasonCode, Ieee80211StatusCode};
 use crate::{
@@ -16,13 +18,20 @@ use crate::{
 /// `frame` and `attributes` are authoritative. Parsing the IEEE frame is an
 /// optional view and never removes malformed or not-yet-modelled bytes.
 #[derive(Debug, PartialEq, Eq, Clone)]
+#[non_exhaustive]
 pub struct Nl80211FrameReceivedEvent {
+    /// Netdev interface index, when the event concerns a netdev-backed
+    /// interface.
     pub if_index: Option<u32>,
+    /// Wireless-device identifier, including for non-netdev interfaces.
     pub wdev: Option<u64>,
+    /// Primary channel frequency in MHz.
     pub frequency_mhz: Option<u32>,
     /// Positive kHz remainder accompanying `frequency_mhz`.
     pub frequency_offset_khz: Option<u32>,
+    /// Received signal strength in dBm.
     pub signal_dbm: Option<i32>,
+    /// Kernel RX-management flags.
     pub rx_mgmt_flags: Option<u32>,
     /// ACK transmit time in nanoseconds of the device clock.
     pub tx_hw_timestamp: Option<u64>,
@@ -43,10 +52,16 @@ impl Nl80211FrameReceivedEvent {
 
 /// Transmission status for a management frame sent with `NL80211_CMD_FRAME`.
 #[derive(Debug, PartialEq, Eq, Clone)]
+#[non_exhaustive]
 pub struct Nl80211FrameTxStatusEvent {
+    /// Netdev interface index, when the event concerns a netdev-backed
+    /// interface.
     pub if_index: Option<u32>,
+    /// Wireless-device identifier, including for non-netdev interfaces.
     pub wdev: Option<u64>,
+    /// Cookie returned by the corresponding frame transmit request.
     pub cookie: Option<u64>,
+    /// Whether the peer acknowledged the transmitted frame.
     pub acknowledged: bool,
     /// Frame transmit time in nanoseconds of the device clock.
     pub tx_hw_timestamp: Option<u64>,
@@ -56,6 +71,19 @@ pub struct Nl80211FrameTxStatusEvent {
     pub frame: Vec<u8>,
     /// Complete original attribute list, including unknown attributes.
     pub attributes: Vec<Nl80211Attr>,
+}
+
+/// A raw generic-netlink event whose known nl80211 attributes could not be
+/// decoded.
+#[derive(Debug, PartialEq, Eq, Clone)]
+#[non_exhaustive]
+pub struct Nl80211MalformedEvent {
+    /// Original generic-netlink header, family ID, and untouched attribute
+    /// bytes.
+    pub message: RawGenlMessage,
+    /// Human-readable decode error. The underlying `DecodeError` is not
+    /// cloneable or comparable, so its complete display text is retained.
+    pub error: String,
 }
 
 impl Nl80211FrameTxStatusEvent {
@@ -145,6 +173,14 @@ pub enum Nl80211Event {
     RekeyOffload(Nl80211EventRekeyOffload),
     /// Any unmodelled event, preserving its command and complete attributes.
     Unmodeled(Nl80211Message),
+    /// A generic-netlink nl80211 message containing malformed known
+    /// attributes. The original raw message and decode diagnostic are
+    /// retained.
+    Malformed(Nl80211MalformedEvent),
+    /// A netlink ACK/NACK payload delivered on the unsolicited receiver.
+    NetlinkError(ErrorMessage),
+    /// A `NLMSG_OVERRUN` payload indicating lost netlink data.
+    Overrun(Vec<u8>),
 }
 
 impl Nl80211Event {
@@ -153,8 +189,10 @@ impl Nl80211Event {
     /// The `NetlinkMessage<RawGenlMessage>` values come from the
     /// `UnboundedReceiver` returned by [`crate::new_connection`] or
     /// [`crate::new_multicast_connection`].
-    /// Returns `None` when the message is a netlink error or cannot be
-    /// parsed as an nl80211 message.
+    /// Malformed generic-netlink messages and netlink error payloads are
+    /// returned as diagnostic event variants instead of being logged and
+    /// dropped. `None` is reserved for non-event control payloads such as
+    /// `NLMSG_NOOP` and `NLMSG_DONE`.
     pub fn parse(msg: NetlinkMessage<RawGenlMessage>) -> Option<Nl80211Event> {
         let (_header, payload) = msg.into_parts();
         match payload {
@@ -241,15 +279,19 @@ impl Nl80211Event {
                             _ => Some(Nl80211Event::Unmodeled(nl_msg)),
                         }
                     }
-                    Err(e) => {
-                        log::warn!("Failed to parse nl80211 event: {e}");
-                        None
+                    Err(error) => {
+                        Some(Nl80211Event::Malformed(Nl80211MalformedEvent {
+                            message: raw_genlmsg,
+                            error: error.to_string(),
+                        }))
                     }
                 }
             }
-            NetlinkPayload::Error(err) => {
-                log::warn!("Netlink error event: {err:?}");
-                None
+            NetlinkPayload::Error(error) => {
+                Some(Nl80211Event::NetlinkError(error))
+            }
+            NetlinkPayload::Overrun(bytes) => {
+                Some(Nl80211Event::Overrun(bytes))
             }
             _ => None,
         }

@@ -4,10 +4,12 @@ use genetlink::message::RawGenlMessage;
 use netlink_packet_core::{
     DefaultNla, Emitable, NetlinkMessage, NlaBuffer, Parseable,
 };
+use netlink_packet_generic::GenlMessage;
 
 use crate::{
-    Nl80211Attr, Nl80211Command, Nl80211Event, Nl80211Frame,
-    Nl80211FrameWaitCancel, Nl80211InterfaceId, Nl80211RegisterFrame,
+    Nl80211Attr, Nl80211Command, Nl80211Error, Nl80211Event, Nl80211Frame,
+    Nl80211FrameWaitCancel, Nl80211InterfaceId, Nl80211Message,
+    Nl80211RegisterFrame,
 };
 
 fn parse_event(raw: &[u8]) -> Nl80211Event {
@@ -21,7 +23,7 @@ fn interface_id_accessors_and_builder_replacement_are_unambiguous() {
     let if_index = Nl80211InterfaceId::from(7u32);
     assert_eq!(Some(7), if_index.if_index());
     assert_eq!(None, if_index.wdev());
-    assert_eq!(Nl80211Attr::IfIndex(7), if_index.into_attr());
+    assert_eq!(Nl80211Attr::IfIndex(7), Nl80211Attr::from(if_index));
 
     let wdev = Nl80211InterfaceId::Wdev(0x0102_0304_0506_0708);
     assert_eq!(None, wdev.if_index());
@@ -37,6 +39,145 @@ fn interface_id_accessors_and_builder_replacement_are_unambiguous() {
         Nl80211Frame::new_wdev(9)
             .interface_id(Nl80211InterfaceId::IfIndex(8))
             .build()
+    );
+}
+
+fn emitted_generic_payload(message: Nl80211Message) -> Vec<u8> {
+    let raw = RawGenlMessage::from_genlmsg(GenlMessage::from_payload(message));
+    let mut bytes = vec![0; raw.buffer_len()];
+    raw.emit(&mut bytes);
+    bytes
+}
+
+fn assert_invalid_target(
+    result: Result<Nl80211Message, Nl80211Error>,
+    if_index_count: usize,
+    wdev_count: usize,
+) {
+    assert!(matches!(
+        result,
+        Err(Nl80211Error::InvalidInterfaceTarget {
+            if_index_count: actual_if_index_count,
+            wdev_count: actual_wdev_count,
+        }) if actual_if_index_count == if_index_count
+            && actual_wdev_count == wdev_count
+    ));
+}
+
+#[test]
+fn every_management_request_rejects_both_or_neither_target() {
+    let both = || vec![Nl80211Attr::IfIndex(7), Nl80211Attr::Wdev(8)];
+    assert_invalid_target(Nl80211Frame::message(Vec::new()), 0, 0);
+    assert_invalid_target(Nl80211RegisterFrame::message(Vec::new()), 0, 0);
+    assert_invalid_target(Nl80211FrameWaitCancel::message(Vec::new()), 0, 0);
+    assert_invalid_target(Nl80211Frame::message(both()), 1, 1);
+    assert_invalid_target(Nl80211RegisterFrame::message(both()), 1, 1);
+    assert_invalid_target(Nl80211FrameWaitCancel::message(both()), 1, 1);
+    assert_invalid_target(
+        Nl80211Frame::message(vec![
+            Nl80211Attr::IfIndex(7),
+            Nl80211Attr::IfIndex(8),
+        ]),
+        2,
+        0,
+    );
+}
+
+#[test]
+fn complete_outbound_management_request_wire_fixtures() {
+    let frame_ifindex = Nl80211Frame::message(
+        Nl80211Frame::new(7)
+            .frame(vec![0xd0, 0])
+            .duration(40)
+            .dont_wait_for_ack(true)
+            .build(),
+    )
+    .expect("one IFINDEX");
+    assert_eq!(Nl80211Command::Frame, frame_ifindex.cmd);
+    assert_eq!(
+        vec![
+            59, 1, 0, 0, 8, 0, 3, 0, 7, 0, 0, 0, 6, 0, 51, 0, 0xd0, 0, 0, 0, 8,
+            0, 87, 0, 40, 0, 0, 0, 4, 0, 142, 0,
+        ],
+        emitted_generic_payload(frame_ifindex)
+    );
+
+    let frame_wdev = Nl80211Frame::message(
+        Nl80211Frame::new_wdev(0x0102_0304_0506_0708)
+            .frame(vec![0xd0, 0])
+            .duration(40)
+            .dont_wait_for_ack(true)
+            .build(),
+    )
+    .expect("one WDEV");
+    assert_eq!(
+        vec![
+            59, 1, 0, 0, 6, 0, 51, 0, 0xd0, 0, 0, 0, 8, 0, 87, 0, 40, 0, 0, 0,
+            4, 0, 142, 0, 12, 0, 153, 0, 8, 7, 6, 5, 4, 3, 2, 1,
+        ],
+        emitted_generic_payload(frame_wdev)
+    );
+
+    let register_ifindex = Nl80211RegisterFrame::message(
+        Nl80211RegisterFrame::new(7)
+            .frame_match(vec![4, 9])
+            .frame_type(0x00d0)
+            .receive_multicast(true)
+            .build(),
+    )
+    .expect("one IFINDEX");
+    assert_eq!(Nl80211Command::RegisterFrame, register_ifindex.cmd);
+    assert_eq!(
+        vec![
+            58, 1, 0, 0, 8, 0, 3, 0, 7, 0, 0, 0, 6, 0, 91, 0, 4, 9, 0, 0, 6, 0,
+            101, 0, 0xd0, 0, 0, 0, 4, 0, 0x21, 1,
+        ],
+        emitted_generic_payload(register_ifindex)
+    );
+
+    let register_wdev = Nl80211RegisterFrame::message(
+        Nl80211RegisterFrame::new_wdev(0x0102_0304_0506_0708)
+            .frame_match(vec![4, 9])
+            .frame_type(0x00d0)
+            .receive_multicast(true)
+            .build(),
+    )
+    .expect("one WDEV");
+    assert_eq!(
+        vec![
+            58, 1, 0, 0, 6, 0, 91, 0, 4, 9, 0, 0, 6, 0, 101, 0, 0xd0, 0, 0, 0,
+            12, 0, 153, 0, 8, 7, 6, 5, 4, 3, 2, 1, 4, 0, 0x21, 1,
+        ],
+        emitted_generic_payload(register_wdev)
+    );
+
+    let cancel_ifindex = Nl80211FrameWaitCancel::message(
+        Nl80211FrameWaitCancel::new(7, 0x0102_0304_0506_0708).build(),
+    )
+    .expect("one IFINDEX");
+    assert_eq!(Nl80211Command::FrameWaitCancel, cancel_ifindex.cmd);
+    assert_eq!(
+        vec![
+            67, 1, 0, 0, 8, 0, 3, 0, 7, 0, 0, 0, 12, 0, 88, 0, 8, 7, 6, 5, 4,
+            3, 2, 1,
+        ],
+        emitted_generic_payload(cancel_ifindex)
+    );
+
+    let cancel_wdev = Nl80211FrameWaitCancel::message(
+        Nl80211FrameWaitCancel::new_wdev(
+            0x1112_1314_1516_1718,
+            0x0102_0304_0506_0708,
+        )
+        .build(),
+    )
+    .expect("one WDEV");
+    assert_eq!(
+        vec![
+            67, 1, 0, 0, 12, 0, 88, 0, 8, 7, 6, 5, 4, 3, 2, 1, 12, 0, 153, 0,
+            0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11,
+        ],
+        emitted_generic_payload(cancel_wdev)
     );
 }
 
@@ -188,4 +329,39 @@ fn unknown_message_preserves_command_and_all_attributes() {
         ],
         message.attributes
     );
+}
+
+#[test]
+fn malformed_known_attribute_preserves_raw_generic_message_and_error() {
+    // FRAME with an IFINDEX NLA whose declared one-byte value is too short for
+    // u32. Raw generic-netlink parsing succeeds; nl80211 attribute parsing does
+    // not.
+    let raw = [
+        0x1c, 0, 0, 0, 0x32, 0, 0, 0, 0x44, 0x33, 0x22, 0x11, 0x88, 0x77, 0x66,
+        0x55, 59, 1, 0, 0, 5, 0, 3, 0, 7, 0, 0, 0,
+    ];
+    let Nl80211Event::Malformed(event) = parse_event(&raw) else {
+        panic!("expected malformed event")
+    };
+    assert_eq!(59, event.message.header.cmd);
+    assert_eq!(1, event.message.header.version);
+    assert_eq!(0x32, event.message.family_id);
+    assert_eq!(vec![5, 0, 3, 0, 7, 0, 0, 0], event.message.payload);
+    assert!(event.error.contains("IFINDEX"));
+}
+
+#[test]
+fn netlink_error_payload_is_retained_as_an_event() {
+    // NLMSG_ERROR with -EINVAL and the original request's 16-byte netlink
+    // header. Constructed independently from ErrorMessage's emitter.
+    let raw = [
+        0x24, 0, 0, 0, 2, 0, 0, 0, 0x44, 0x33, 0x22, 0x11, 0x88, 0x77, 0x66,
+        0x55, 0xea, 0xff, 0xff, 0xff, 0x1c, 0, 0, 0, 0x32, 0, 5, 0, 0x78, 0x56,
+        0x34, 0x12, 0xef, 0xcd, 0xab, 0x90,
+    ];
+    let Nl80211Event::NetlinkError(error) = parse_event(&raw) else {
+        panic!("expected netlink error event")
+    };
+    assert_eq!(-22, error.raw_code());
+    assert_eq!(raw[20..], error.header);
 }

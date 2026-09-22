@@ -74,7 +74,11 @@ pub(crate) async fn nl80211_execute(
     handle: &mut Nl80211Handle,
     nl80211_msg: Nl80211Message,
     header_flags: u16,
-) -> impl TryStream<Ok = GenlMessage<Nl80211Message>, Error = Nl80211Error> {
+) -> impl TryStream<
+    Ok = GenlMessage<Nl80211Message>,
+    Error = Nl80211Error,
+    Item = Result<GenlMessage<Nl80211Message>, Nl80211Error>,
+> {
     let mut nl_msg =
         NetlinkMessage::from(GenlMessage::from_payload(nl80211_msg));
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-use futures::TryStream;
+use futures::{future::Either, FutureExt, TryStream};
 use netlink_packet_core::{EthernetProtocol, Nla, NLM_F_ACK, NLM_F_REQUEST};
 use netlink_packet_generic::GenlMessage;
 
@@ -38,6 +38,17 @@ impl Nl80211Frame {
     ) -> Nl80211AttrsBuilder<Self> {
         Nl80211AttrsBuilder::<Self>::new().interface_id(interface)
     }
+
+    /// Construct a validated `NL80211_CMD_FRAME` message.
+    ///
+    /// This rejects attribute lists containing both, neither, or duplicate
+    /// IFINDEX/WDEV targets. Request execution performs the same authoritative
+    /// validation immediately before sending.
+    pub fn message(
+        attributes: Vec<Nl80211Attr>,
+    ) -> Result<Nl80211Message, Nl80211Error> {
+        management_frame_message(Nl80211Command::Frame, attributes)
+    }
 }
 
 impl Nl80211AttrsBuilder<Nl80211Frame> {
@@ -71,14 +82,18 @@ impl Nl80211AttrsBuilder<Nl80211Frame> {
 pub struct Nl80211FrameWaitCancel;
 
 impl Nl80211FrameWaitCancel {
+    /// Start building a wait cancellation for an interface index and cookie.
     pub fn new(if_index: u32, cookie: u64) -> Nl80211AttrsBuilder<Self> {
         Self::for_interface(if_index.into(), cookie)
     }
 
+    /// Start building a wait cancellation for a WDEV and cookie.
     pub fn new_wdev(wdev: u64, cookie: u64) -> Nl80211AttrsBuilder<Self> {
         Self::for_interface(Nl80211InterfaceId::Wdev(wdev), cookie)
     }
 
+    /// Start building a wait cancellation for one interface identity and
+    /// transmit cookie.
     pub fn for_interface(
         interface: Nl80211InterfaceId,
         cookie: u64,
@@ -87,8 +102,16 @@ impl Nl80211FrameWaitCancel {
             .interface_id(interface)
             .replace(Nl80211Attr::Cookie(cookie))
     }
+
+    /// Construct a validated `NL80211_CMD_FRAME_WAIT_CANCEL` message.
+    pub fn message(
+        attributes: Vec<Nl80211Attr>,
+    ) -> Result<Nl80211Message, Nl80211Error> {
+        management_frame_message(Nl80211Command::FrameWaitCancel, attributes)
+    }
 }
 
+/// Request for cancelling an outstanding management-frame wait.
 pub struct Nl80211FrameWaitCancelRequest {
     handle: Nl80211Handle,
     attributes: Vec<Nl80211Attr>,
@@ -107,22 +130,17 @@ impl Nl80211FrameWaitCancelRequest {
         self,
     ) -> impl TryStream<Ok = GenlMessage<Nl80211Message>, Error = Nl80211Error>
     {
-        let Self {
-            mut handle,
+        let Self { handle, attributes } = self;
+        execute_management_frame_request(
+            handle,
+            Nl80211Command::FrameWaitCancel,
             attributes,
-        } = self;
-        nl80211_execute(
-            &mut handle,
-            Nl80211Message {
-                cmd: Nl80211Command::FrameWaitCancel,
-                attributes,
-            },
-            NLM_F_REQUEST | NLM_F_ACK,
         )
         .await
     }
 }
 
+/// Request for transmitting an IEEE 802.11 management frame.
 pub struct Nl80211FrameRequest {
     handle: Nl80211Handle,
     attributes: Vec<Nl80211Attr>,
@@ -145,18 +163,13 @@ impl Nl80211FrameRequest {
         self,
     ) -> impl TryStream<Ok = GenlMessage<Nl80211Message>, Error = Nl80211Error>
     {
-        let Nl80211FrameRequest {
-            mut handle,
+        let Nl80211FrameRequest { handle, attributes } = self;
+        execute_management_frame_request(
+            handle,
+            Nl80211Command::Frame,
             attributes,
-        } = self;
-
-        let nl80211_msg = Nl80211Message {
-            cmd: Nl80211Command::Frame,
-            attributes,
-        };
-        let flags = NLM_F_REQUEST | NLM_F_ACK;
-
-        nl80211_execute(&mut handle, nl80211_msg, flags).await
+        )
+        .await
     }
 }
 
@@ -191,6 +204,13 @@ impl Nl80211RegisterFrame {
             .interface_id(interface)
             .frame_match(Vec::new())
     }
+
+    /// Construct a validated `NL80211_CMD_REGISTER_FRAME` message.
+    pub fn message(
+        attributes: Vec<Nl80211Attr>,
+    ) -> Result<Nl80211Message, Nl80211Error> {
+        management_frame_message(Nl80211Command::RegisterFrame, attributes)
+    }
 }
 
 impl Nl80211AttrsBuilder<Nl80211RegisterFrame> {
@@ -216,6 +236,7 @@ impl Nl80211AttrsBuilder<Nl80211RegisterFrame> {
     }
 }
 
+/// Request for registering the owning netlink socket for management frames.
 pub struct Nl80211RegisterFrameRequest {
     handle: Nl80211Handle,
     attributes: Vec<Nl80211Attr>,
@@ -234,18 +255,43 @@ impl Nl80211RegisterFrameRequest {
         self,
     ) -> impl TryStream<Ok = GenlMessage<Nl80211Message>, Error = Nl80211Error>
     {
-        let Nl80211RegisterFrameRequest {
-            mut handle,
+        let Nl80211RegisterFrameRequest { handle, attributes } = self;
+        execute_management_frame_request(
+            handle,
+            Nl80211Command::RegisterFrame,
             attributes,
-        } = self;
+        )
+        .await
+    }
+}
 
-        let nl80211_msg = Nl80211Message {
-            cmd: Nl80211Command::RegisterFrame,
-            attributes,
-        };
-        let flags = NLM_F_REQUEST | NLM_F_ACK;
+fn management_frame_message(
+    command: Nl80211Command,
+    attributes: Vec<Nl80211Attr>,
+) -> Result<Nl80211Message, Nl80211Error> {
+    Nl80211InterfaceId::try_from_attributes(&attributes)?;
+    Ok(Nl80211Message {
+        cmd: command,
+        attributes,
+    })
+}
 
-        nl80211_execute(&mut handle, nl80211_msg, flags).await
+async fn execute_management_frame_request(
+    mut handle: Nl80211Handle,
+    command: Nl80211Command,
+    attributes: Vec<Nl80211Attr>,
+) -> impl TryStream<Ok = GenlMessage<Nl80211Message>, Error = Nl80211Error> {
+    match management_frame_message(command, attributes) {
+        Ok(message) => Either::Left(
+            nl80211_execute(&mut handle, message, NLM_F_REQUEST | NLM_F_ACK)
+                .await,
+        ),
+        Err(error) => Either::Right(
+            futures::future::err::<GenlMessage<Nl80211Message>, Nl80211Error>(
+                error,
+            )
+            .into_stream(),
+        ),
     }
 }
 

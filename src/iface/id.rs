@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-use crate::Nl80211Attr;
+use crate::{Nl80211Attr, Nl80211Error};
 
 /// Exactly one identity used to address an nl80211 interface.
 ///
@@ -34,9 +34,44 @@ impl Nl80211InterfaceId {
         }
     }
 
-    /// Convert this identity into its single identifying nl80211 attribute.
-    pub fn into_attr(self) -> Nl80211Attr {
-        self.into()
+    /// Validate and extract exactly one interface identity from an attribute
+    /// list.
+    ///
+    /// Duplicate identities, mixed IFINDEX/WDEV identities, and a missing
+    /// identity are rejected. Management-frame send paths call this validation
+    /// immediately before submitting a request, so it remains authoritative
+    /// even when generic builder mutation or an arbitrary attribute vector was
+    /// used.
+    pub fn try_from_attributes(
+        attributes: &[Nl80211Attr],
+    ) -> Result<Self, Nl80211Error> {
+        let mut identity = None;
+        let mut if_index_count = 0;
+        let mut wdev_count = 0;
+
+        for attribute in attributes {
+            match attribute {
+                Nl80211Attr::IfIndex(value) => {
+                    if_index_count += 1;
+                    identity = Some(Self::IfIndex(*value));
+                }
+                Nl80211Attr::Wdev(value) => {
+                    wdev_count += 1;
+                    identity = Some(Self::Wdev(*value));
+                }
+                _ => {}
+            }
+        }
+
+        if if_index_count + wdev_count == 1 {
+            if let Some(identity) = identity {
+                return Ok(identity);
+            }
+        }
+        Err(Nl80211Error::InvalidInterfaceTarget {
+            if_index_count,
+            wdev_count,
+        })
     }
 }
 
