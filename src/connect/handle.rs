@@ -6,8 +6,8 @@ use crate::{
     Nl80211ControlPortFrameRequest, Nl80211CqmRequest, Nl80211DelPmkRequest,
     Nl80211DelPmksaRequest, Nl80211DisconnectRequest, Nl80211Error,
     Nl80211ExternalAuthRequest, Nl80211FlushPmksaRequest, Nl80211FrameRequest,
-    Nl80211Handle, Nl80211KeyParsed, Nl80211KeyRequest,
-    Nl80211RegisterFrameRequest, Nl80211RekeyOffloadRequest,
+    Nl80211FrameWaitCancelRequest, Nl80211Handle, Nl80211KeyParsed,
+    Nl80211KeyRequest, Nl80211RegisterFrameRequest, Nl80211RekeyOffloadRequest,
     Nl80211SetKeyRequest, Nl80211SetPmkRequest, Nl80211SetPmksaRequest,
     Nl80211WowlanRequest,
 };
@@ -150,6 +150,14 @@ impl Nl80211ConnectionHandle {
         Nl80211RegisterFrameRequest::new(self.0.clone(), attributes)
     }
 
+    /// Cancel a pending management-frame wait by its transmit cookie.
+    pub fn cancel_frame_wait(
+        &self,
+        attributes: Vec<Nl80211Attr>,
+    ) -> Nl80211FrameWaitCancelRequest {
+        Nl80211FrameWaitCancelRequest::new(self.0.clone(), attributes)
+    }
+
     /// Transmit an EAPOL control port frame (`NL80211_CMD_CONTROL_PORT_FRAME`).
     ///
     /// The `attributes` are normally produced by
@@ -198,6 +206,18 @@ impl Nl80211ConnectionHandle {
     ) -> Result<Nl80211SetKeyRequest, Nl80211Error> {
         let msg = parsed.build(Nl80211Command::SetKey)?;
         Ok(Nl80211SetKeyRequest::new(self.0.clone(), msg.attributes))
+    }
+
+    /// Delete a key (`NL80211_CMD_DEL_KEY`).
+    pub fn delete_key(
+        &self,
+        attributes: Vec<Nl80211Attr>,
+    ) -> Nl80211KeyRequest {
+        Nl80211KeyRequest::with_command(
+            self.0.clone(),
+            crate::Nl80211Command::DelKey,
+            attributes,
+        )
     }
 
     /// Hand GTK rekey material to the driver/firmware

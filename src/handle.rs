@@ -12,11 +12,11 @@ use netlink_proto::ConnectionHandle;
 
 use crate::{
     Nl80211ConnectionHandle, Nl80211Error, Nl80211InterfaceHandle,
-    Nl80211MacAclRequest, Nl80211Message, Nl80211RadarDetectRequest,
-    Nl80211RegHandle, Nl80211ScanHandle, Nl80211StartApRequest,
-    Nl80211StationAddRequest, Nl80211StationDelRequest, Nl80211StationHandle,
-    Nl80211StationSetRequest, Nl80211StopApRequest, Nl80211SurveyHandle,
-    Nl80211WiphyHandle,
+    Nl80211MacAclRequest, Nl80211Message, Nl80211NanHandle,
+    Nl80211RadarDetectRequest, Nl80211RegHandle, Nl80211ScanHandle,
+    Nl80211StartApRequest, Nl80211StationAddRequest, Nl80211StationDelRequest,
+    Nl80211StationHandle, Nl80211StationSetRequest, Nl80211StopApRequest,
+    Nl80211SurveyHandle, Nl80211TimingHandle, Nl80211WiphyHandle,
 };
 
 /// A handle for issuing nl80211 generic-netlink requests.
@@ -139,6 +139,16 @@ impl Nl80211Handle {
         attributes: Vec<crate::Nl80211Attr>,
     ) -> Nl80211RadarDetectRequest {
         Nl80211RadarDetectRequest::new(self.clone(), attributes)
+    }
+
+    /// NAN lifecycle, discovery-function, and schedule operations.
+    pub fn nan(&self) -> Nl80211NanHandle {
+        Nl80211NanHandle::new(self.clone())
+    }
+
+    /// Generic Wi-Fi management-frame timing controls.
+    pub fn timing(&self) -> Nl80211TimingHandle {
+        Nl80211TimingHandle::new(self.clone())
     }
 
     /// Send a raw nl80211 request and return the response stream.

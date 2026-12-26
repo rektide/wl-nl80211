@@ -13,12 +13,14 @@ mod event;
 mod handle;
 mod iface;
 mod key_request;
+pub mod nan;
 mod parsed;
 mod reg;
 mod rekey_request;
 mod scan;
 mod station;
 mod survey;
+pub mod timing;
 mod wiphy;
 mod wowlan_request;
 
@@ -82,6 +84,23 @@ pub use self::key_request::{
     Nl80211Key, Nl80211KeyRequest, Nl80211KeyRequestBuilder,
     Nl80211SetKeyRequest,
 };
+pub use self::nan::{
+    NAN_SCHED_NOT_AVAILABLE, Nl80211NanAddFunction,
+    Nl80211NanAddFunctionResponse, Nl80211NanBandConfig,
+    Nl80211NanBandConfigAttr, Nl80211NanCapabilities,
+    Nl80211NanCapabilitiesAttr, Nl80211NanChangeConfig, Nl80211NanChannel,
+    Nl80211NanChannelEvacEvent, Nl80211NanClusterJoinedEvent,
+    Nl80211NanConfigAttr, Nl80211NanEvent, Nl80211NanEventSource,
+    Nl80211NanFunctionAttr, Nl80211NanFunctionTerminatedEvent,
+    Nl80211NanFunctionTerminationReason, Nl80211NanFunctionType,
+    Nl80211NanHandle, Nl80211NanIndexedBytes, Nl80211NanIndexedMac,
+    Nl80211NanLocalSchedule, Nl80211NanMatchAttr, Nl80211NanMatchEvent,
+    Nl80211NanNextDwEvent, Nl80211NanPeerMap, Nl80211NanPeerMapAttr,
+    Nl80211NanPeerSchedule, Nl80211NanPhyCapabilities,
+    Nl80211NanPhyCapabilitiesAttr, Nl80211NanPublishType, Nl80211NanRequest,
+    Nl80211NanScheduleUpdateDoneEvent, Nl80211NanServiceResponseFilter,
+    Nl80211NanSrfAttr, Nl80211NanStart, Nl80211NanUlwUpdateEvent,
+};
 pub use self::parsed::{
     Nl80211BssParsed, Nl80211ConnectParsed, Nl80211IfaceParsed,
     Nl80211KeyParsed, Nl80211ScanParsed, Nl80211WiphyParsed,
@@ -103,6 +122,12 @@ pub use self::station::{
 };
 pub use self::survey::{
     Nl80211Survey, Nl80211SurveyGetRequest, Nl80211SurveyHandle,
+};
+pub use self::timing::{
+    Nl80211HwTimestamp, Nl80211HwTimestampRequest, Nl80211PmsrAttr,
+    Nl80211PmsrFtmAntennaCount, Nl80211PmsrFtmCapabilityAttr,
+    Nl80211PmsrFtmRangingTypeCapabilityAttr, Nl80211PmsrFtmRoleCapabilityAttr,
+    Nl80211PmsrTypeCapabilities, Nl80211TimingHandle,
 };
 pub use self::wiphy::{
     Nl80211Channel, Nl80211WiphyGetRequest, Nl80211WiphyHandle,
@@ -188,3 +213,18 @@ pub use netlink_packet_nl80211::{
 };
 
 pub(crate) use self::handle::{nl80211_execute, nl80211_execute_ack};
+
+pub use self::connect::{
+    Nl80211FrameWaitCancel, Nl80211FrameWaitCancelRequest,
+};
+pub use self::event::{
+    Nl80211FrameReceivedEvent, Nl80211FrameTxStatusEvent,
+    Nl80211UnexpectedFrameEvent,
+};
+pub use self::iface::{
+    Nl80211InterfaceId, Nl80211NewInterfaceResponseIdentity,
+};
+pub use self::station::{
+    Nl80211NanNdiStation, Nl80211NanNmiStation, Nl80211StationRequest,
+    Nl80211UnexpectedFrameRequest, station_message,
+};

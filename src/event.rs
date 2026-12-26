@@ -1,15 +1,93 @@
 // SPDX-License-Identifier: MIT
 
 use genetlink::RawGenlMessage;
-use netlink_packet_core::{NetlinkMessage, NetlinkPayload, Parseable};
+use netlink_packet_core::{
+    DecodeError, NetlinkMessage, NetlinkPayload, Parseable,
+};
 
 use crate::{
     ETH_ALEN, Ieee80211AkmSuite, Ieee80211AssocRespFrame, Ieee80211AuthFrame,
     Ieee80211EapolFrame, Ieee80211Frame, Ieee80211ReasonCode,
     Ieee80211StatusCode, Nl80211Attr, Nl80211Command, Nl80211CqmAttr,
-    Nl80211Error, Nl80211ExternalAuthAction, Nl80211Message, Nl80211RadarEvent,
-    Nl80211RekeyData, Nl80211Ssid, Nl80211WowlanTrigger,
+    Nl80211Error, Nl80211ExternalAuthAction, Nl80211Message, Nl80211NanEvent,
+    Nl80211RadarEvent, Nl80211RekeyData, Nl80211Ssid, Nl80211WowlanTrigger,
 };
+
+/// A management frame received through `NL80211_CMD_FRAME`.
+///
+/// `frame` and `attributes` are authoritative. Parsing the IEEE frame is an
+/// optional view and never removes malformed or not-yet-modelled bytes.
+#[derive(Debug, PartialEq, Eq, Clone)]
+#[non_exhaustive]
+pub struct Nl80211FrameReceivedEvent {
+    /// Netdev interface index, when the event concerns a netdev-backed
+    /// interface.
+    pub if_index: Option<u32>,
+    /// Wireless-device identifier, including for non-netdev interfaces.
+    pub wdev: Option<u64>,
+    /// Primary channel frequency in MHz.
+    pub frequency_mhz: Option<u32>,
+    /// Positive kHz remainder accompanying `frequency_mhz`.
+    pub frequency_offset_khz: Option<u32>,
+    /// Received signal strength in dBm.
+    pub signal_dbm: Option<i32>,
+    /// Kernel RX-management flags.
+    pub rx_mgmt_flags: Option<u32>,
+    /// ACK transmit time in nanoseconds of the device clock.
+    pub tx_hw_timestamp: Option<u64>,
+    /// Frame receive time in nanoseconds of the device clock.
+    pub rx_hw_timestamp: Option<u64>,
+    /// Complete raw IEEE 802.11 frame bytes.
+    pub frame: Vec<u8>,
+    /// Complete original attribute list, including unknown attributes.
+    pub attributes: Vec<Nl80211Attr>,
+}
+
+impl Nl80211FrameReceivedEvent {
+    /// Parse the retained raw frame without changing the authoritative bytes.
+    pub fn parsed_frame(&self) -> Result<Ieee80211Frame, DecodeError> {
+        Ieee80211Frame::parse(&self.frame)
+    }
+}
+
+/// Transmission status for a management frame sent with `NL80211_CMD_FRAME`.
+#[derive(Debug, PartialEq, Eq, Clone)]
+#[non_exhaustive]
+pub struct Nl80211FrameTxStatusEvent {
+    /// Netdev interface index, when the event concerns a netdev-backed
+    /// interface.
+    pub if_index: Option<u32>,
+    /// Wireless-device identifier, including for non-netdev interfaces.
+    pub wdev: Option<u64>,
+    /// Cookie returned by the corresponding frame transmit request.
+    pub cookie: Option<u64>,
+    /// Whether the peer acknowledged the transmitted frame.
+    pub acknowledged: bool,
+    /// Frame transmit time in nanoseconds of the device clock.
+    pub tx_hw_timestamp: Option<u64>,
+    /// ACK receive time in nanoseconds of the device clock.
+    pub rx_hw_timestamp: Option<u64>,
+    /// Complete raw IEEE 802.11 frame bytes.
+    pub frame: Vec<u8>,
+    /// Complete original attribute list, including unknown attributes.
+    pub attributes: Vec<Nl80211Attr>,
+}
+
+impl Nl80211FrameTxStatusEvent {
+    /// Parse the retained raw frame without changing the authoritative bytes.
+    pub fn parsed_frame(&self) -> Result<Ieee80211Frame, DecodeError> {
+        Ieee80211Frame::parse(&self.frame)
+    }
+}
+
+/// Unknown transmitter reported to a socket subscribed with
+/// `NL80211_CMD_UNEXPECTED_FRAME`.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Nl80211UnexpectedFrameEvent {
+    pub if_index: u32,
+    pub transmitter: [u8; 6],
+    pub message: Nl80211Message,
+}
 
 /// `NL80211_CMD_AUTHENTICATE` event.
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -191,6 +269,14 @@ pub enum Nl80211Event {
     Disassociated(Ieee80211ReasonCode),
     /// `NL80211_CMD_FRAME` event: a received management frame.
     Frame(Ieee80211Frame),
+    /// Management RX with raw bytes and original attributes.
+    FrameReceived(Nl80211FrameReceivedEvent),
+    /// Management TX status with cookie, ACK and original attributes.
+    FrameTxStatus(Nl80211FrameTxStatusEvent),
+    /// Socket-owned notification of an unexpected transmitter.
+    UnexpectedFrame(Nl80211UnexpectedFrameEvent),
+    /// A typed NAN notification, with its original message.
+    Nan(Nl80211NanEvent),
     /// `NL80211_CMD_CONTROL_PORT_FRAME` event.
     ControlPortFrame(Ieee80211EapolFrame),
     /// `NL80211_CMD_PORT_AUTHORIZED` event.
@@ -232,6 +318,22 @@ impl Nl80211Event {
     pub fn parse(
         msg: NetlinkMessage<RawGenlMessage>,
     ) -> Result<Nl80211Event, Nl80211Error> {
+        Self::parse_with_frame_metadata(msg, false)
+    }
+
+    /// Like [`Self::parse`], but retain complete management RX attributes and
+    /// bytes instead of requiring an IEEE 802.11 frame decode for `FRAME`.
+    /// Also decode TX status, unexpected-frame and NAN notifications.
+    pub fn parse_detailed(
+        msg: NetlinkMessage<RawGenlMessage>,
+    ) -> Result<Nl80211Event, Nl80211Error> {
+        Self::parse_with_frame_metadata(msg, true)
+    }
+
+    fn parse_with_frame_metadata(
+        msg: NetlinkMessage<RawGenlMessage>,
+        frame_metadata: bool,
+    ) -> Result<Nl80211Event, Nl80211Error> {
         let (header, payload) = msg.into_parts();
         match payload {
             NetlinkPayload::InnerMessage(raw_genlmsg) => {
@@ -263,6 +365,21 @@ impl Nl80211Event {
                                     }
                                     None => Nl80211Event::Unknown(nl_msg),
                                 })
+                            }
+                            Nl80211Command::Frame if frame_metadata => {
+                                Ok(parse_frame_received(&nl_msg)
+                                    .map(Nl80211Event::FrameReceived)
+                                    .unwrap_or(Nl80211Event::Unknown(nl_msg)))
+                            }
+                            Nl80211Command::FrameTxStatus if frame_metadata => {
+                                Ok(parse_frame_tx_status(&nl_msg)
+                                    .map(Nl80211Event::FrameTxStatus)
+                                    .unwrap_or(Nl80211Event::Unknown(nl_msg)))
+                            }
+                            Nl80211Command::UnexpectedFrame
+                                if frame_metadata =>
+                            {
+                                Ok(parse_unexpected_frame(nl_msg))
                             }
                             Nl80211Command::Frame => {
                                 let frame =
@@ -368,6 +485,14 @@ impl Nl80211Event {
                                     None => Nl80211Event::Unknown(nl_msg),
                                 })
                             }
+                            _ if frame_metadata => Ok(
+                                match Nl80211NanEvent::from_message(nl_msg) {
+                                    Ok(event) => Nl80211Event::Nan(event),
+                                    Err(message) => {
+                                        Nl80211Event::Unknown(message)
+                                    }
+                                },
+                            ),
                             _ => Ok(Nl80211Event::Unknown(nl_msg)),
                         }
                     }
@@ -708,4 +833,97 @@ fn parse_associate(msg: &Nl80211Message) -> Nl80211Event {
         ies,
         timed_out,
     })
+}
+
+fn parse_frame_received(
+    msg: &Nl80211Message,
+) -> Option<Nl80211FrameReceivedEvent> {
+    let frame = attr_frame(msg)?;
+    let mut event = Nl80211FrameReceivedEvent {
+        if_index: None,
+        wdev: None,
+        frequency_mhz: None,
+        frequency_offset_khz: None,
+        signal_dbm: None,
+        rx_mgmt_flags: None,
+        tx_hw_timestamp: None,
+        rx_hw_timestamp: None,
+        frame,
+        attributes: msg.attributes.clone(),
+    };
+    for attr in &msg.attributes {
+        match attr {
+            Nl80211Attr::IfIndex(value) => event.if_index = Some(*value),
+            Nl80211Attr::Wdev(value) => event.wdev = Some(*value),
+            Nl80211Attr::WiphyFreq(value) => event.frequency_mhz = Some(*value),
+            Nl80211Attr::WiphyFreqOffset(value) => {
+                event.frequency_offset_khz = Some(*value)
+            }
+            Nl80211Attr::RxSignalDbm(value) => event.signal_dbm = Some(*value),
+            Nl80211Attr::RxMgmtFlags(value) => {
+                event.rx_mgmt_flags = Some(*value)
+            }
+            Nl80211Attr::TxHwTimestamp(value) => {
+                event.tx_hw_timestamp = Some(*value)
+            }
+            Nl80211Attr::RxHwTimestamp(value) => {
+                event.rx_hw_timestamp = Some(*value)
+            }
+            _ => {}
+        }
+    }
+    Some(event)
+}
+
+fn parse_frame_tx_status(
+    msg: &Nl80211Message,
+) -> Option<Nl80211FrameTxStatusEvent> {
+    let frame = attr_frame(msg)?;
+    let mut event = Nl80211FrameTxStatusEvent {
+        if_index: None,
+        wdev: None,
+        cookie: None,
+        acknowledged: false,
+        tx_hw_timestamp: None,
+        rx_hw_timestamp: None,
+        frame,
+        attributes: msg.attributes.clone(),
+    };
+    for attr in &msg.attributes {
+        match attr {
+            Nl80211Attr::IfIndex(value) => event.if_index = Some(*value),
+            Nl80211Attr::Wdev(value) => event.wdev = Some(*value),
+            Nl80211Attr::Cookie(value) => event.cookie = Some(*value),
+            Nl80211Attr::Ack => event.acknowledged = true,
+            Nl80211Attr::TxHwTimestamp(value) => {
+                event.tx_hw_timestamp = Some(*value)
+            }
+            Nl80211Attr::RxHwTimestamp(value) => {
+                event.rx_hw_timestamp = Some(*value)
+            }
+            _ => {}
+        }
+    }
+    Some(event)
+}
+
+fn parse_unexpected_frame(message: Nl80211Message) -> Nl80211Event {
+    let if_index = message.attributes.iter().find_map(|attr| match attr {
+        Nl80211Attr::IfIndex(value) => Some(*value),
+        _ => None,
+    });
+    let transmitter = message.attributes.iter().find_map(|attr| match attr {
+        Nl80211Attr::Mac(value) => Some(*value),
+        _ => None,
+    });
+    match (if_index, transmitter) {
+        (Some(if_index), Some(transmitter)) => {
+            Nl80211Event::UnexpectedFrame(Nl80211UnexpectedFrameEvent {
+                if_index,
+                transmitter,
+                message,
+            })
+        }
+        _ => Nl80211Event::Unknown(message),
+    }
 }

@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 
 use futures_util::TryStreamExt;
+use netlink_packet_core::Nla;
 
 use crate::parsed::validate_ifname;
 use crate::{
     Nl80211Attr, Nl80211AttrsBuilder, Nl80211Command, Nl80211Error,
     Nl80211Handle, Nl80211IfaceParsed, Nl80211Iftype,
     Nl80211InterfaceDeleteRequest, Nl80211InterfaceGetRequest,
-    Nl80211InterfaceNewRequest, Nl80211InterfaceSetRequest,
-    Nl80211InterfaceVendorRequest, Nl80211WiphySetRequest,
+    Nl80211InterfaceId, Nl80211InterfaceNewRequest, Nl80211InterfaceSetRequest,
+    Nl80211InterfaceVendorRequest, Nl80211Message, Nl80211WiphySetRequest,
 };
 
 #[derive(Debug, Clone)]
@@ -20,7 +21,20 @@ pub struct Nl80211Interface;
 impl Nl80211Interface {
     /// Change properties of the interface
     pub fn new(if_index: u32) -> Nl80211AttrsBuilder<Self> {
-        Nl80211AttrsBuilder::<Self>::new().if_index(if_index)
+        Self::for_interface(Nl80211InterfaceId::IfIndex(if_index))
+    }
+
+    /// Build attributes for a non-netdev interface identified by `wdev`, such
+    /// as a NAN management interface being deleted.
+    pub fn new_wdev(wdev: u64) -> Nl80211AttrsBuilder<Self> {
+        Self::for_interface(Nl80211InterfaceId::Wdev(wdev))
+    }
+
+    /// Build attributes for an interface identity.
+    pub fn for_interface(
+        interface: Nl80211InterfaceId,
+    ) -> Nl80211AttrsBuilder<Self> {
+        Nl80211AttrsBuilder::<Self>::new().interface_id(interface)
     }
 }
 
@@ -48,6 +62,48 @@ impl Nl80211NewInterface {
             .replace(Nl80211Attr::Wiphy(wiphy_id))
             .replace(Nl80211Attr::Iftype(if_type))
             .replace(Nl80211Attr::IfName(if_name))
+    }
+}
+
+impl Nl80211AttrsBuilder<Nl80211NewInterface> {
+    pub fn socket_owner(self, enabled: bool) -> Self {
+        if enabled {
+            self.replace(Nl80211Attr::SocketOwner)
+        } else {
+            self.remove(Nl80211Attr::SocketOwner.kind())
+        }
+    }
+
+    pub fn mac(self, address: [u8; 6]) -> Self {
+        self.replace(Nl80211Attr::Mac(address))
+    }
+}
+
+/// Identity returned by `NL80211_CMD_NEW_INTERFACE` for netdev and non-netdev
+/// wireless interfaces.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct Nl80211NewInterfaceResponseIdentity {
+    pub wdev: u64,
+    pub if_index: Option<u32>,
+}
+
+impl Nl80211NewInterfaceResponseIdentity {
+    pub fn from_message(
+        message: &Nl80211Message,
+    ) -> Result<Self, &'static str> {
+        let wdev = message
+            .attributes
+            .iter()
+            .find_map(|attr| match attr {
+                Nl80211Attr::Wdev(value) => Some(*value),
+                _ => None,
+            })
+            .ok_or("new-interface response is missing WDEV")?;
+        let if_index = message.attributes.iter().find_map(|attr| match attr {
+            Nl80211Attr::IfIndex(value) => Some(*value),
+            _ => None,
+        });
+        Ok(Self { wdev, if_index })
     }
 }
 

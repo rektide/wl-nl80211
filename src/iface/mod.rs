@@ -16,3 +16,8 @@ pub use self::handle::Nl80211Vendor;
 pub use self::new::Nl80211InterfaceNewRequest;
 pub use self::set::Nl80211InterfaceSetRequest;
 pub use self::vendor::Nl80211InterfaceVendorRequest;
+
+mod id;
+pub use self::id::Nl80211InterfaceId;
+
+pub use self::handle::Nl80211NewInterfaceResponseIdentity;

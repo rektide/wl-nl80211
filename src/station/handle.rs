@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
-    ETH_ALEN, Nl80211Handle, Nl80211StationDumpRequest,
-    Nl80211StationGetRequest,
+    ETH_ALEN, Nl80211Attr, Nl80211Command, Nl80211Handle,
+    Nl80211StationDumpRequest, Nl80211StationGetRequest, Nl80211StationRequest,
+    Nl80211UnexpectedFrameRequest,
 };
 
 #[derive(Debug, Clone)]
@@ -27,5 +28,22 @@ impl Nl80211StationHandle {
         mac_address: [u8; ETH_ALEN],
     ) -> Nl80211StationGetRequest {
         Nl80211StationGetRequest::new(self.0.clone(), if_index, mac_address)
+    }
+    /// Send an arbitrary station command and attribute list.
+    pub fn request(
+        &self,
+        command: Nl80211Command,
+        attributes: Vec<Nl80211Attr>,
+    ) -> Nl80211StationRequest {
+        Nl80211StationRequest::new(self.0.clone(), command, attributes)
+    }
+
+    /// Subscribe this netlink socket to unexpected-frame events for an
+    /// AP/GO/NAN_DATA netdev. Closing the socket is the only unsubscribe.
+    pub fn subscribe_unexpected_frames(
+        &self,
+        if_index: u32,
+    ) -> Nl80211UnexpectedFrameRequest {
+        Nl80211UnexpectedFrameRequest::new(self.0.clone(), if_index)
     }
 }

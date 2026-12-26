@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: MIT
 
 use futures_core::TryStream;
+use futures_util::{
+    FutureExt, TryStreamExt,
+    future::{Either, err},
+};
 use netlink_packet_core::{EthernetProtocol, NLM_F_ACK, NLM_F_REQUEST, Nla};
 use netlink_packet_generic::GenlMessage;
 
 use crate::{
     Ieee80211FrameType, Nl80211Attr, Nl80211AttrsBuilder, Nl80211Command,
-    Nl80211Error, Nl80211Handle, Nl80211Message, nl80211_execute,
-    nl80211_execute_ack,
+    Nl80211Error, Nl80211Handle, Nl80211InterfaceId, Nl80211Message,
+    nl80211_execute, nl80211_execute_ack,
 };
 
 /// Helper to build the attribute list for a `NL80211_CMD_FRAME` request, used
@@ -24,7 +28,31 @@ pub struct Nl80211Frame;
 impl Nl80211Frame {
     /// Start building a frame transmit request for the interface `if_index`.
     pub fn new(if_index: u32) -> Nl80211AttrsBuilder<Self> {
-        Nl80211AttrsBuilder::<Self>::new().if_index(if_index)
+        Self::for_interface(if_index.into())
+    }
+
+    /// Start building a frame transmit request for a non-netdev wireless
+    /// interface identified by `wdev`.
+    pub fn new_wdev(wdev: u64) -> Nl80211AttrsBuilder<Self> {
+        Self::for_interface(Nl80211InterfaceId::Wdev(wdev))
+    }
+
+    /// Start building a frame transmit request for one interface identity.
+    pub fn for_interface(
+        interface: Nl80211InterfaceId,
+    ) -> Nl80211AttrsBuilder<Self> {
+        Nl80211AttrsBuilder::<Self>::new().interface_id(interface)
+    }
+
+    /// Construct a validated `NL80211_CMD_FRAME` message.
+    ///
+    /// This rejects attribute lists containing both, neither, or duplicate
+    /// IFINDEX/WDEV targets. Request execution performs the same authoritative
+    /// validation immediately before sending.
+    pub fn message(
+        attributes: Vec<Nl80211Attr>,
+    ) -> Result<Nl80211Message, Nl80211Error> {
+        management_frame_message(Nl80211Command::Frame, attributes)
     }
 }
 
@@ -38,8 +66,87 @@ impl Nl80211AttrsBuilder<Nl80211Frame> {
     pub fn frame(self, frame: Vec<u8>) -> Self {
         self.replace(Nl80211Attr::Frame(frame))
     }
+
+    /// Duration in milliseconds to wait for the frame exchange.
+    pub fn duration(self, duration_ms: u32) -> Self {
+        self.replace(Nl80211Attr::Duration(duration_ms))
+    }
+
+    /// Request transmission without waiting for an acknowledgement.
+    pub fn dont_wait_for_ack(self, enable: bool) -> Self {
+        if enable {
+            self.replace(Nl80211Attr::DontWaitForAck)
+        } else {
+            self.remove(Nl80211Attr::DontWaitForAck.kind())
+        }
+    }
 }
 
+/// Attributes for cancelling an outstanding management-frame wait.
+#[derive(Debug)]
+pub struct Nl80211FrameWaitCancel;
+
+impl Nl80211FrameWaitCancel {
+    /// Start building a wait cancellation for an interface index and cookie.
+    pub fn new(if_index: u32, cookie: u64) -> Nl80211AttrsBuilder<Self> {
+        Self::for_interface(if_index.into(), cookie)
+    }
+
+    /// Start building a wait cancellation for a WDEV and cookie.
+    pub fn new_wdev(wdev: u64, cookie: u64) -> Nl80211AttrsBuilder<Self> {
+        Self::for_interface(Nl80211InterfaceId::Wdev(wdev), cookie)
+    }
+
+    /// Start building a wait cancellation for one interface identity and
+    /// transmit cookie.
+    pub fn for_interface(
+        interface: Nl80211InterfaceId,
+        cookie: u64,
+    ) -> Nl80211AttrsBuilder<Self> {
+        Nl80211AttrsBuilder::<Self>::new()
+            .interface_id(interface)
+            .replace(Nl80211Attr::Cookie(cookie))
+    }
+
+    /// Construct a validated `NL80211_CMD_FRAME_WAIT_CANCEL` message.
+    pub fn message(
+        attributes: Vec<Nl80211Attr>,
+    ) -> Result<Nl80211Message, Nl80211Error> {
+        management_frame_message(Nl80211Command::FrameWaitCancel, attributes)
+    }
+}
+
+/// Request for cancelling an outstanding management-frame wait.
+#[derive(Debug, Clone)]
+pub struct Nl80211FrameWaitCancelRequest {
+    handle: Nl80211Handle,
+    attributes: Vec<Nl80211Attr>,
+}
+
+impl Nl80211FrameWaitCancelRequest {
+    pub(crate) fn new(
+        handle: Nl80211Handle,
+        attributes: Vec<Nl80211Attr>,
+    ) -> Self {
+        Self { handle, attributes }
+    }
+
+    /// Send `NL80211_CMD_FRAME_WAIT_CANCEL` for a frame transmit cookie.
+    pub async fn execute(
+        self,
+    ) -> impl TryStream<Ok = GenlMessage<Nl80211Message>, Error = Nl80211Error>
+    {
+        let Self { handle, attributes } = self;
+        execute_management_frame_request(
+            handle,
+            Nl80211Command::FrameWaitCancel,
+            attributes,
+        )
+        .await
+    }
+}
+
+/// Request for transmitting an IEEE 802.11 management frame.
 #[derive(Debug, Clone)]
 pub struct Nl80211FrameRequest {
     handle: Nl80211Handle,
@@ -64,12 +171,12 @@ impl Nl80211FrameRequest {
     ) -> impl TryStream<Ok = GenlMessage<Nl80211Message>, Error = Nl80211Error>
     {
         let Nl80211FrameRequest { handle, attributes } = self;
-
-        let nl80211_msg =
-            Nl80211Message::new(Nl80211Command::Frame, attributes);
-        let flags = NLM_F_REQUEST | NLM_F_ACK;
-
-        nl80211_execute(&handle, nl80211_msg, flags).await
+        execute_management_frame_request(
+            handle,
+            Nl80211Command::Frame,
+            attributes,
+        )
+        .await
     }
 }
 
@@ -88,9 +195,28 @@ impl Nl80211RegisterFrame {
     /// Defaults the match prefix to empty (match all frames of the registered
     /// type); the kernel requires the match attribute to be present.
     pub fn new(if_index: u32) -> Nl80211AttrsBuilder<Self> {
+        Self::for_interface(if_index.into())
+    }
+
+    /// Start building a registration for a non-netdev wireless interface.
+    pub fn new_wdev(wdev: u64) -> Nl80211AttrsBuilder<Self> {
+        Self::for_interface(Nl80211InterfaceId::Wdev(wdev))
+    }
+
+    /// Start building a registration for one interface identity.
+    pub fn for_interface(
+        interface: Nl80211InterfaceId,
+    ) -> Nl80211AttrsBuilder<Self> {
         Nl80211AttrsBuilder::<Self>::new()
-            .if_index(if_index)
+            .interface_id(interface)
             .frame_match(Vec::new())
+    }
+
+    /// Construct a validated `NL80211_CMD_REGISTER_FRAME` message.
+    pub fn message(
+        attributes: Vec<Nl80211Attr>,
+    ) -> Result<Nl80211Message, Nl80211Error> {
+        management_frame_message(Nl80211Command::RegisterFrame, attributes)
     }
 }
 
@@ -106,8 +232,18 @@ impl Nl80211AttrsBuilder<Nl80211RegisterFrame> {
     pub fn frame_match(self, prefix: Vec<u8>) -> Self {
         self.replace(Nl80211Attr::FrameMatch(prefix))
     }
+
+    /// Include multicast frames in this socket's registration.
+    pub fn receive_multicast(self, enable: bool) -> Self {
+        if enable {
+            self.replace(Nl80211Attr::ReceiveMulticast)
+        } else {
+            self.remove(Nl80211Attr::ReceiveMulticast.kind())
+        }
+    }
 }
 
+/// Request for registering the owning netlink socket for management frames.
 #[derive(Debug, Clone)]
 pub struct Nl80211RegisterFrameRequest {
     handle: Nl80211Handle,
@@ -124,13 +260,35 @@ impl Nl80211RegisterFrameRequest {
 
     /// Send the `NL80211_CMD_REGISTER_FRAME` request.
     pub async fn execute(self) -> Result<(), Nl80211Error> {
-        let Nl80211RegisterFrameRequest { handle, attributes } = self;
+        let Self { handle, attributes } = self;
+        let message = Nl80211RegisterFrame::message(attributes)?;
+        nl80211_execute_ack(&handle, message, NLM_F_REQUEST | NLM_F_ACK).await
+    }
+}
 
-        let nl80211_msg =
-            Nl80211Message::new(Nl80211Command::RegisterFrame, attributes);
-        let flags = NLM_F_REQUEST | NLM_F_ACK;
+fn management_frame_message(
+    command: Nl80211Command,
+    attributes: Vec<Nl80211Attr>,
+) -> Result<Nl80211Message, Nl80211Error> {
+    Nl80211InterfaceId::try_from_attributes(&attributes)?;
+    Ok(Nl80211Message::new(command, attributes))
+}
 
-        nl80211_execute_ack(&handle, nl80211_msg, flags).await
+async fn execute_management_frame_request(
+    handle: Nl80211Handle,
+    command: Nl80211Command,
+    attributes: Vec<Nl80211Attr>,
+) -> impl TryStream<Ok = GenlMessage<Nl80211Message>, Error = Nl80211Error> {
+    match management_frame_message(command, attributes) {
+        Ok(message) => Either::Left(
+            nl80211_execute(&handle, message, NLM_F_REQUEST | NLM_F_ACK)
+                .await
+                .into_stream(),
+        ),
+        Err(error) => Either::Right(
+            err::<GenlMessage<Nl80211Message>, Nl80211Error>(error)
+                .into_stream(),
+        ),
     }
 }
 

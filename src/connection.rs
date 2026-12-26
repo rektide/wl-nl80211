@@ -57,7 +57,9 @@ impl From<Nl80211MulticastGroup> for GenlMulticastGroup {
 ///
 /// Returns the connection future, an [`Nl80211Handle`] for sending requests,
 /// and the stream of unsolicited messages. Spawn or await the connection
-/// future for requests to be processed.
+/// future for requests to be processed. Drain the unsolicited stream while the
+/// socket is in use: owner-unicast notifications and frames delivered for
+/// per-socket registrations arrive there.
 #[cfg(feature = "tokio_socket")]
 #[allow(clippy::type_complexity)]
 pub fn new_connection() -> Result<

@@ -79,3 +79,11 @@ required-features = ["tokio_socket"]
 name = "nl80211_trigger_scan"
 required-features = ["tokio_socket"]
 
+
+[[example]]
+name = "nan_data_path"
+required-features = ["tokio_socket"]
+
+[[example]]
+name = "timing"
+required-features = ["tokio_socket"]

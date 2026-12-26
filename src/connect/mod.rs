@@ -25,3 +25,5 @@ pub use self::pmksa::{
     Nl80211Pmk, Nl80211Pmksa, Nl80211SetPmkRequest, Nl80211SetPmksaRequest,
 };
 pub use self::request::{Nl80211Connect, Nl80211ConnectRequest};
+
+pub use self::frame::{Nl80211FrameWaitCancel, Nl80211FrameWaitCancelRequest};
