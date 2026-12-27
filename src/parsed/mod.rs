@@ -8,8 +8,14 @@ mod scan;
 mod wiphy;
 
 pub use self::{
-    bss::Nl80211BssParsed, connect::Nl80211ConnectParsed,
-    iface::Nl80211IfaceParsed, key::Nl80211KeyParsed, scan::Nl80211ScanParsed,
+    bss::Nl80211BssParsed,
+    connect::Nl80211ConnectParsed,
+    iface::{
+        Nl80211IfaceIdentity, Nl80211IfaceNetdev, Nl80211IfaceParsed,
+        Nl80211IfaceRow,
+    },
+    key::Nl80211KeyParsed,
+    scan::Nl80211ScanParsed,
     wiphy::Nl80211WiphyParsed,
 };
 

@@ -83,8 +83,9 @@ pub use self::key_request::{
     Nl80211SetKeyRequest,
 };
 pub use self::parsed::{
-    Nl80211BssParsed, Nl80211ConnectParsed, Nl80211IfaceParsed,
-    Nl80211KeyParsed, Nl80211ScanParsed, Nl80211WiphyParsed,
+    Nl80211BssParsed, Nl80211ConnectParsed, Nl80211IfaceIdentity,
+    Nl80211IfaceNetdev, Nl80211IfaceParsed, Nl80211IfaceRow, Nl80211KeyParsed,
+    Nl80211ScanParsed, Nl80211WiphyParsed,
 };
 pub use self::reg::{
     Nl80211Reg, Nl80211RegGetRequest, Nl80211RegHandle, Nl80211RegSetRequest,

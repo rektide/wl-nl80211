@@ -9,7 +9,8 @@ use crate::{
     Nl80211BssParsed, Nl80211ConnectParsed, Nl80211CqmRequestBuilder,
     Nl80211DfsState, Nl80211Error, Nl80211EventDisconnect,
     Nl80211EventRadarDetect, Nl80211EventRegChange, Nl80211EventStationDeleted,
-    Nl80211EventWiphyRegChange, Nl80211IfaceParsed, Nl80211KeyParsed,
+    Nl80211EventWiphyRegChange, Nl80211IfaceIdentity, Nl80211IfaceNetdev,
+    Nl80211IfaceParsed, Nl80211IfaceRow, Nl80211KeyParsed,
     Nl80211KeyRequestBuilder, Nl80211MacAclRequest, Nl80211RadarDetectRequest,
     Nl80211RegGetRequest, Nl80211RegSetRequest,
     Nl80211RekeyOffloadRequestBuilder, Nl80211ScanParsed, Nl80211SetKeyRequest,
@@ -92,7 +93,10 @@ fn reachable_public_types_are_nameable() {
     let _ = type_name::<Option<Nl80211Error>>();
     let _ = type_name::<Option<Nl80211BssParsed>>();
     let _ = type_name::<Option<Nl80211ConnectParsed>>();
+    let _ = type_name::<Option<Nl80211IfaceIdentity<'_>>>();
+    let _ = type_name::<Option<Nl80211IfaceNetdev<'_>>>();
     let _ = type_name::<Option<Nl80211IfaceParsed>>();
+    let _ = type_name::<Option<Nl80211IfaceRow<'_>>>();
     let _ = type_name::<Option<Nl80211KeyParsed>>();
     let _ = type_name::<Option<Nl80211ScanParsed>>();
     let _ = type_name::<Option<Nl80211WiphyParsed>>();
