@@ -2,7 +2,7 @@
 
 use futures_core::TryStream;
 use futures_util::TryStreamExt;
-use netlink_packet_core::{NLM_F_DUMP, NLM_F_REQUEST};
+use netlink_packet_core::{NLM_F_DUMP, NLM_F_REQUEST, NetlinkMessage};
 use netlink_packet_generic::GenlMessage;
 
 use crate::{
@@ -51,6 +51,24 @@ impl Nl80211WiphyGetRequest {
         self
     }
 
+    /// Build the raw `NL80211_CMD_GET_WIPHY` split-dump request message
+    /// (`NLM_F_REQUEST | NLM_F_DUMP`) for use with [`Nl80211Handle::request`]
+    /// or [`Nl80211Handle::request_dump_receipt`].
+    pub fn to_netlink_message(
+        &self,
+    ) -> NetlinkMessage<GenlMessage<Nl80211Message>> {
+        let mut attributes = vec![Nl80211Attr::SplitWiphyDump];
+        if let Some(f) = &self.filter {
+            attributes.push(f.clone());
+        }
+        let nl80211_msg =
+            Nl80211Message::new(Nl80211Command::GetWiphy, attributes);
+        let mut nl_msg =
+            NetlinkMessage::from(GenlMessage::from_payload(nl80211_msg));
+        nl_msg.header.flags = NLM_F_REQUEST | NLM_F_DUMP;
+        nl_msg
+    }
+
     pub async fn execute(
         self,
     ) -> impl TryStream<Ok = GenlMessage<Nl80211Message>, Error = Nl80211Error>
@@ -73,6 +91,17 @@ impl Nl80211WiphyGetRequest {
 
     /// Execute the request and coalesce split wiphy dump chunks into one
     /// [`Nl80211WiphyParsed`] per wiphy.
+    ///
+    /// Note that coalescing split chunks alone does **not** certify dump
+    /// completion: this convenience method strips outer netlink headers and
+    /// does not check `NLM_F_DUMP_INTR`, an explicit matching `NLMSG_DONE`, or
+    /// silent stream EOF. When dump completeness matters, use
+    /// [`Self::to_netlink_message`] with
+    /// [`Nl80211Handle::request_dump_receipt`] (or
+    /// [`collect_dump_receipt_supervised`](crate::collect_dump_receipt_supervised))
+    /// on a dedicated connection configured with
+    /// [`enable_receipt_forwarding`](crate::enable_receipt_forwarding), and
+    /// coalesce the certified receipt's messages afterwards.
     pub async fn execute_parsed(
         self,
     ) -> Result<Vec<Nl80211WiphyParsed>, Nl80211Error> {
