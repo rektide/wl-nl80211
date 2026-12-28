@@ -6,17 +6,20 @@ use futures_util::{
     future::{Either, err},
 };
 use genetlink::{GenetlinkHandle, RawGenlMessage};
-use netlink_packet_core::NetlinkMessage;
+use netlink_packet_core::{
+    NLM_F_ACK, NLM_F_DUMP, NLM_F_REQUEST, NetlinkMessage,
+};
 use netlink_packet_generic::GenlMessage;
 use netlink_proto::ConnectionHandle;
 
 use crate::{
-    Nl80211ConnectionHandle, Nl80211Error, Nl80211InterfaceHandle,
-    Nl80211MacAclRequest, Nl80211Message, Nl80211RadarDetectRequest,
+    Nl80211AckReceipt, Nl80211ConnectionHandle, Nl80211DumpReceipt,
+    Nl80211Error, Nl80211InterfaceHandle, Nl80211MacAclRequest, Nl80211Message,
+    Nl80211RadarDetectRequest, Nl80211ReceiptError, Nl80211ReceiptOptions,
     Nl80211RegHandle, Nl80211ScanHandle, Nl80211StartApRequest,
     Nl80211StationAddRequest, Nl80211StationDelRequest, Nl80211StationHandle,
     Nl80211StationSetRequest, Nl80211StopApRequest, Nl80211SurveyHandle,
-    Nl80211WiphyHandle,
+    Nl80211WiphyHandle, collect_ack_receipt, collect_dump_receipt,
 };
 
 /// A handle for issuing nl80211 generic-netlink requests.
@@ -146,6 +149,16 @@ impl Nl80211Handle {
     /// The generic-netlink family ID is resolved automatically when needed.
     /// Failures before the request is sent and errors yielded by the response
     /// stream are mapped to [`Nl80211Error`].
+    ///
+    /// Unlike the high-level `execute()` helpers, this preserves the outer
+    /// [`NetlinkHeader`](netlink_packet_core::NetlinkHeader) (flags such as
+    /// `NLM_F_DUMP_INTR`, sequence number, and port number) and any forwarded
+    /// control payloads (`Done`, `Error`, `Overrun`). To observe successful
+    /// `NLMSG_DONE` or zero-code `ACK` messages, call
+    /// [`enable_receipt_forwarding`](crate::enable_receipt_forwarding) on a
+    /// dedicated connection before spawning it, and feed the returned stream
+    /// into [`collect_dump_receipt`], [`collect_ack_receipt`], or their
+    /// bounded/supervised variants.
     pub async fn request(
         &self,
         message: NetlinkMessage<GenlMessage<Nl80211Message>>,
@@ -176,6 +189,44 @@ impl Nl80211Handle {
             .map_err(|e| {
                 Nl80211Error::from_genetlink_error(e, Some(&request_for_error))
             })
+    }
+
+    /// Send a multipart dump request (`NLM_F_REQUEST | NLM_F_DUMP`) and
+    /// collect an [`Nl80211DumpReceipt`].
+    ///
+    /// Requires a dedicated connection configured with
+    /// [`enable_receipt_forwarding`](crate::enable_receipt_forwarding) (or
+    /// `set_forward_done(true)`). For bounded waiting or unsolicited overrun
+    /// drain supervision, call [`Self::request`] directly and pass the stream
+    /// to [`collect_dump_receipt_until`](crate::collect_dump_receipt_until) or
+    /// [`collect_dump_receipt_supervised`](crate::collect_dump_receipt_supervised).
+    pub async fn request_dump_receipt(
+        &self,
+        mut message: NetlinkMessage<GenlMessage<Nl80211Message>>,
+        options: Nl80211ReceiptOptions,
+    ) -> Result<Nl80211DumpReceipt, Nl80211ReceiptError> {
+        message.header.flags |= NLM_F_REQUEST | NLM_F_DUMP;
+        let stream = self.request(message).await?;
+        collect_dump_receipt(stream, options).await
+    }
+
+    /// Send an acknowledged command request (`NLM_F_REQUEST | NLM_F_ACK`) and
+    /// collect an [`Nl80211AckReceipt`].
+    ///
+    /// Requires a dedicated connection configured with
+    /// [`enable_receipt_forwarding`](crate::enable_receipt_forwarding) (or
+    /// `set_forward_ack(true)`). For bounded waiting or unsolicited overrun
+    /// drain supervision, call [`Self::request`] directly and pass the stream
+    /// to [`collect_ack_receipt_until`](crate::collect_ack_receipt_until) or
+    /// [`collect_ack_receipt_supervised`](crate::collect_ack_receipt_supervised).
+    pub async fn request_ack_receipt(
+        &self,
+        mut message: NetlinkMessage<GenlMessage<Nl80211Message>>,
+        options: Nl80211ReceiptOptions,
+    ) -> Result<Nl80211AckReceipt, Nl80211ReceiptError> {
+        message.header.flags |= NLM_F_REQUEST | NLM_F_ACK;
+        let stream = self.request(message).await?;
+        collect_ack_receipt(stream, options).await
     }
 }
 

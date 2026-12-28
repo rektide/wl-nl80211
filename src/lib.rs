@@ -14,6 +14,7 @@ mod handle;
 mod iface;
 mod key_request;
 mod parsed;
+mod receipt;
 mod reg;
 mod rekey_request;
 mod scan;
@@ -83,8 +84,16 @@ pub use self::key_request::{
     Nl80211SetKeyRequest,
 };
 pub use self::parsed::{
-    Nl80211BssParsed, Nl80211ConnectParsed, Nl80211IfaceParsed,
-    Nl80211KeyParsed, Nl80211ScanParsed, Nl80211WiphyParsed,
+    Nl80211BssParsed, Nl80211ConnectParsed, Nl80211IfaceIdentity,
+    Nl80211IfaceNetdev, Nl80211IfaceParsed, Nl80211IfaceRow, Nl80211KeyParsed,
+    Nl80211ScanParsed, Nl80211WiphyParsed,
+};
+pub use self::receipt::{
+    Nl80211AckReceipt, Nl80211DumpReceipt, Nl80211ReceiptError,
+    Nl80211ReceiptOptions, Nl80211RequestScope, collect_ack_receipt,
+    collect_ack_receipt_supervised, collect_ack_receipt_until,
+    collect_dump_receipt, collect_dump_receipt_supervised,
+    collect_dump_receipt_until, enable_receipt_forwarding,
 };
 pub use self::reg::{
     Nl80211Reg, Nl80211RegGetRequest, Nl80211RegHandle, Nl80211RegSetRequest,
