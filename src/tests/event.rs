@@ -723,9 +723,12 @@ fn test_captured_control_port_frame_event() {
     match parse_event(&raw).expect("parse event") {
         Nl80211Event::ControlPortFrame(Ieee80211EapolFrame::Key(frame)) => {
             assert_eq!(2, frame.protocol_version);
+            // The capture pads the first EAPOL-Key message with a zero MIC.
+            // The packet codec now emits the canonical no-MIC form.
+            assert!(frame.key_mic.is_empty());
             let mut emitted = Vec::new();
             frame.emit(&mut emitted).unwrap();
-            assert_eq!(99, emitted.len());
+            assert_eq!(83, emitted.len());
             // EAPOL version 2, type 3 (EAPOL-Key).
             assert_eq!(&emitted[0..2], &[0x02, 0x03]);
         }
