@@ -10,6 +10,7 @@ mod event;
 mod iface;
 mod key;
 mod public_api;
+mod receipt;
 mod reg;
 mod roaming;
 mod scan;

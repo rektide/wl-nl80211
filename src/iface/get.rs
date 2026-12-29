@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 use futures_core::TryStream;
-use netlink_packet_core::{NLM_F_DUMP, NLM_F_REQUEST};
+use netlink_packet_core::{NLM_F_DUMP, NLM_F_REQUEST, NetlinkMessage};
 use netlink_packet_generic::GenlMessage;
 
 use crate::{
@@ -21,6 +21,28 @@ impl Nl80211InterfaceGetRequest {
         attributes: Vec<Nl80211Attr>,
     ) -> Self {
         Nl80211InterfaceGetRequest { handle, attributes }
+    }
+
+    /// Build the raw `NL80211_CMD_GET_INTERFACE` request message for use with
+    /// [`Nl80211Handle::request`] or [`Nl80211Handle::request_dump_receipt`].
+    ///
+    /// Sets `NLM_F_DUMP` when no filter attributes are present, matching
+    /// [`Self::execute`].
+    pub fn to_netlink_message(
+        &self,
+    ) -> NetlinkMessage<GenlMessage<Nl80211Message>> {
+        let mut flags = NLM_F_REQUEST;
+        if self.attributes.is_empty() {
+            flags |= NLM_F_DUMP;
+        }
+        let nl80211_msg = Nl80211Message::new(
+            Nl80211Command::GetInterface,
+            self.attributes.clone(),
+        );
+        let mut nl_msg =
+            NetlinkMessage::from(GenlMessage::from_payload(nl80211_msg));
+        nl_msg.header.flags = flags;
+        nl_msg
     }
 
     pub async fn execute(
