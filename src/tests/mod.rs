@@ -7,6 +7,7 @@ mod cqm;
 mod disconnect;
 mod event;
 mod key;
+mod nan;
 mod register_frame;
 mod roaming;
 mod scan;
