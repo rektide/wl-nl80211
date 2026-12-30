@@ -226,7 +226,8 @@ impl Nl80211NanStart {
         self
     }
 
-    fn build(self) -> Vec<Nl80211Attr> {
+    /// Build the attribute list of a `NL80211_CMD_START_NAN` request.
+    pub fn build(self) -> Vec<Nl80211Attr> {
         let mut ret = vec![
             Nl80211Attr::Wdev(self.wdev),
             Nl80211Attr::NanMasterPref(self.master_pref.get()),
@@ -285,7 +286,9 @@ impl Nl80211NanChangeConfig {
         self
     }
 
-    fn build(self) -> Option<Vec<Nl80211Attr>> {
+    /// Build the attribute list of a `NL80211_CMD_CHANGE_NAN_CONFIG`
+    /// request, or `None` when nothing would change.
+    pub fn build(self) -> Option<Vec<Nl80211Attr>> {
         if self.master_pref.is_none()
             && self.bands.is_none()
             && self.config.is_none()

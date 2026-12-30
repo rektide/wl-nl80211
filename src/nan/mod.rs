@@ -25,8 +25,8 @@ pub use self::event::{Nl80211FrameEvent, Nl80211FrameTxStatus,
     Nl80211NanEvent};
 pub use self::function::{
     Nl80211NanFunction, Nl80211NanFunctionType, Nl80211NanMatch,
-    Nl80211NanPublishType, Nl80211NanSrf, Nl80211NanTermReason,
-    NL80211_NAN_FUNC_SERVICE_ID_LEN,
+    Nl80211NanMatchFilter, Nl80211NanPublishType, Nl80211NanSrf,
+    Nl80211NanTermReason, NL80211_NAN_FUNC_SERVICE_ID_LEN,
 };
 pub use self::handle::{
     Nl80211NanChangeConfig, Nl80211NanHandle, Nl80211NanRequest,

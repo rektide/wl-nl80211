@@ -101,9 +101,9 @@ pub use self::nan::{
     Nl80211NanCapabilities, Nl80211NanChannel, Nl80211NanChangeConfig,
     Nl80211NanConfig, Nl80211NanEvent, Nl80211NanFunction,
     Nl80211NanFunctionType, Nl80211NanHandle, Nl80211NanLocalSchedule,
-    Nl80211NanMatch, Nl80211NanPeerMap, Nl80211NanPeerSchedule,
-    Nl80211NanPhyCapabilities, Nl80211NanPublishType, Nl80211NanRequest,
-    Nl80211NanSrf, Nl80211NanStart, Nl80211NanTimeSlots,
+    Nl80211NanMatch, Nl80211NanMatchFilter, Nl80211NanPeerMap,
+    Nl80211NanPeerSchedule, Nl80211NanPhyCapabilities, Nl80211NanPublishType,
+    Nl80211NanRequest, Nl80211NanSrf, Nl80211NanStart, Nl80211NanTimeSlots,
     Nl80211NanTermReason, NL80211_NAN_FUNC_SERVICE_ID_LEN,
     NL80211_NAN_SCHED_NOT_AVAIL_SLOT,
 };
